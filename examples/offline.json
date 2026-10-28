@@ -1,0 +1,25 @@
+{
+  "claim": "Company X plans to lay off 5000 employees.",
+  "mode": "offline",
+  "articles": [
+    {
+      "url": "https://wire.example/report",
+      "title": "Company X considers job cuts",
+      "published_at": "2026-01-12T09:00:00Z",
+      "text": "Company X plans to lay off 5000 employees, two people familiar with the matter told our reporter."
+    },
+    {
+      "url": "https://daily.example/story",
+      "title": "Company X plans layoffs",
+      "published_at": "2026-01-12T10:00:00Z",
+      "text": "According to https://wire.example/report Company X plans to lay off 5000 employees.",
+      "links": ["https://wire.example/report"]
+    },
+    {
+      "url": "https://filing.example/company-x",
+      "title": "Company X filing",
+      "published_at": "2026-01-13T09:00:00Z",
+      "text": "The approved restructuring affects 4200 positions. This filing updates the preliminary plan."
+    }
+  ]
+}

@@ -1,85 +1,185 @@
 # ClaimGraph — News Claim Lineage Agent
 
-ClaimGraph is an Agentic AI system designed to trace the provenance of news claims.
+ClaimGraph is an agentic AI system that investigates **where a news claim came from and how reports share evidence**. It searches accessible web sources, follows discovered attribution signals, compares reports, and produces an evidence-backed source-lineage graph without issuing a truth verdict.
 
-When the same claim appears across multiple news outlets, it can be difficult to determine whether those reports represent independent confirmation or whether they all originate from the same initial source. ClaimGraph investigates this source lineage by searching relevant articles and primary sources, following citations and attribution, identifying original evidence, detecting repeated reporting, and tracking contradictions or updates over time.
+When the same claim appears across many outlets, article count alone does not establish independent confirmation. ClaimGraph distinguishes verified dependency, supported independence, updates, contradictions, and unresolved relationships while preserving the evidence and investigation trace behind every accepted result.
 
-## Core Goals
+## Core goals
 
-ClaimGraph aims to:
-
-- Identify the earliest available source of a news claim.
+- Identify the earliest available dated source within the retrieved evidence.
 - Distinguish independent reporting from repeated or syndicated reporting.
 - Trace citation and source dependencies between articles.
 - Detect contradictions, corrections, and meaningful updates.
 - Represent source relationships through a claim-lineage graph.
-- Produce an evidence-backed summary while explicitly reporting uncertainty when provenance cannot be established.
+- Produce an evidence-backed report and explicitly preserve uncertainty.
 
-## Agent Workflow
+## Current implementation
+
+| Capability | Status |
+|---|---|
+| Bounded evidence-driven investigation loop | Implemented |
+| Tavily web search and full-text retrieval | Implemented |
+| Buffalo BullsAI structured source comparison | Implemented |
+| Buffalo-only classifier endpoint enforcement | Implemented |
+| URL normalization and source deduplication | Implemented |
+| Exact-quote evidence validation | Implemented |
+| Five relationship labels | Implemented |
+| SQLite report persistence and investigation trace | Implemented |
+| FastAPI and graph JSON endpoints | Implemented |
+| Human-labelled real-news evaluation | Planned |
+| End-user lineage graph UI | Planned |
+
+## Agent workflow
 
 ```text
-User Claim
+User claim
     ↓
-Search News & Web Sources
+Search accessible news and web sources with Tavily
     ↓
-Retrieve Relevant Articles
+Inspect full text, links, dates, and attribution
     ↓
-Extract Claims, Citations & Metadata
+Compare source pairs with Buffalo BullsAI
     ↓
-Compare Sources
+Validate source IDs and verbatim evidence
     ↓
-Trace Source Dependencies
+Replan from discovered citations or unresolved evidence
     ↓
-Search for Missing / Independent Evidence
+Build the source-lineage graph
     ↓
-Detect Updates or Contradictions
-    ↓
-Build Claim Lineage Graph
-    ↓
-Generate Evidence-Backed Report
+Persist an evidence-backed report and audit trace
 ```
 
-The agent dynamically decides which sources to investigate and which searches to perform next based on the evidence discovered during the investigation.
+The next search depends on evidence discovered during the investigation. Execution stops when observed lineage resolves or a configured source, search, or time budget is reached.
 
-## Project Scope
+## Relationship labels
 
-The initial version will focus on publicly accessible news articles, press releases, official statements, and other web sources.
+- `dependent`: the target relies on evidence from the source.
+- `independent`: both sources provide explicitly distinct primary evidence.
+- `update`: the target explicitly revises earlier information.
+- `contradiction`: the sources make incompatible statements about the same event and time.
+- `unclear`: the available evidence cannot establish a relationship safely.
 
-ClaimGraph will not:
+`unclear` is an intentional result, not an error. Different publishers and similar wording are not sufficient evidence of independence.
 
-- Determine truth solely from the number of articles reporting a claim.
-- Treat repeated reporting as independent confirmation.
-- Invent missing source relationships.
-- Bypass paywalls or restricted content.
-- Present uncertain relationships as confirmed facts.
+## Run locally
 
-## Project Proposal
+Python 3.11 or newer is required.
 
-The complete Milestone 1 project proposal is available at:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -e '.[test]'
+.\.venv\Scripts\python -m uvicorn claimgraph.api:app --host 127.0.0.1 --port 8000
+```
 
-[`docs/proposal.md`](docs/proposal.md)
+Open the interactive API at http://127.0.0.1:8000/docs.
 
-It includes the problem statement, agent justification, PEAS model, tool inventory, measurable success criteria, risks and mitigations, and team responsibilities.
+### Offline example
+
+Offline mode uses supplied article text, requires no provider credentials, and conservatively recognizes explicit URL attribution.
+
+```powershell
+$payload = Get-Content examples/offline.json -Raw
+$report = Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
+  -Method Post -ContentType application/json -Body $payload
+$report | ConvertTo-Json -Depth 20
+Invoke-RestMethod "http://127.0.0.1:8000/v1/investigations/$($report.id)/graph"
+```
+
+### Live configuration
+
+Set these values in the server process environment. `.env` is gitignored and is not loaded automatically.
+
+```dotenv
+TAVILY_API_KEY=...
+OPENAI_API_KEY=...
+OPENAI_BASE_URL=https://gateway.bullsai.buffalo.edu/v1
+OPENAI_MODEL=openai/gpt-oss-20b
+```
+
+Despite the compatibility variable names, classification is restricted to the Buffalo BullsAI HTTPS gateway. The provider rejects public OpenAI, insecure HTTP, credential-bearing URLs, and other hosts; it never falls back to `api.openai.com`.
+
+```powershell
+$payload = @{
+  claim = 'Your specific news claim here'
+  mode = 'live'
+  max_sources = 4
+  max_searches = 2
+  max_seconds = 90
+} | ConvertTo-Json
+
+Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
+  -Method Post -ContentType application/json -Body $payload
+```
+
+Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. Seed URLs guide searches; the service does not directly fetch arbitrary submitted URLs.
+
+## API
+
+| Method | Endpoint | Result |
+|---|---|---|
+| `GET` | `/health` | Liveness and live-configuration presence |
+| `POST` | `/v1/investigations` | Run and persist an investigation |
+| `GET` | `/v1/investigations?limit=20&offset=0` | Paginated report identifiers |
+| `GET` | `/v1/investigations/{id}` | Complete report |
+| `GET` | `/v1/investigations/{id}/graph` | Nodes and annotated relationship edges |
+
+Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Authorization: Bearer <token>` to investigation endpoints. The current shared-token and shared-store design is intended for a local team prototype, not a multi-tenant deployment.
+
+## Test and evaluate
+
+```powershell
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\python -m claimgraph.evaluate
+```
+
+The checked-in evaluation data is synthetic and validates the harness, not real-world accuracy. The proposal's performance targets require a held-out, human-reviewed news dataset.
+
+## Current limitations and roadmap
+
+- No end-user UI is included yet; `/docs` and the graph endpoint are the current interfaces.
+- Publication dates, authors, source types, and named attribution may be missing from retrieved material.
+- Discovered links guide follow-up Tavily searches but are not directly fetched by the API.
+- Exact-quote validation can reject model evidence when readable text differs from raw Markdown formatting.
+- Earliest available means earliest dated source in the retrieval scope, not a guaranteed global origin.
+- Independent reporting is accepted only with explicit evidence of distinct primary sourcing.
+- Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal evaluation.
+
+The next product milestone is a web interface with claim entry, investigation progress, a color-coded directed graph, clickable source nodes, evidence inspection, warnings, and report history.
+
+## Documentation
+
+- [Original Milestone 1 proposal](docs/proposal.md)
+- [Architecture and design decisions](docs/architecture.md)
+- [Requirements traceability](docs/requirements.md)
+- [Evaluation protocol](docs/evaluation.md)
+- [Local validation record](docs/validation.md)
+
+The original proposal remains unchanged as the project baseline. This README tracks the evolving implementation.
 
 ## Team
 
 ### Pradeep Singh Ramola
-- **UB NetID:** pramola
+
+- **UB NetID:** `pramola`
 - **GitHub:** `pradeep-ramola`
 - **Focus:** Agent architecture and orchestration, search and source retrieval, provenance reasoning, and system integration.
 
 ### Swati Bhatt
-- **UB NetID:** swatisan
+
+- **UB NetID:** `swatisan`
 - **GitHub:** `swatibhatt-ub`
 - **Focus:** News-source processing, claim and citation extraction, dataset creation, and source-relation validation.
 
 ### Shreyas Jaiswal
-- **UB NetID:** jaiswal8
+
+- **UB NetID:** `jaiswal8`
 - **GitHub:** `shreyas671`
 - **Focus:** Lineage graph construction and visualization, contradiction/update detection, testing, and evaluation.
 
+## Project scope
+
+ClaimGraph does not determine truth from article counts, treat repeated reporting as independent confirmation, invent missing relationships, bypass access restrictions, or present uncertainty as fact.
+
 ## Status
 
-🚧 **In Development**
-
-This repository contains the ongoing implementation of ClaimGraph as part of the final Agentic AI team project.
+🚧 **In development** — the backend prototype is operational; the end-user UI and human-reviewed evaluation remain in progress.

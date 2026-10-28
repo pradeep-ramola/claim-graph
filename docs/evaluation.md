@@ -1,0 +1,33 @@
+# Evaluation and evidence protocol
+
+## Current evidence
+
+The checked-in five-pair dataset is synthetic and developer-authored. It is a smoke fixture covering the five labels, not a human-reviewed benchmark. Offline classification deliberately abstains on semantic relationships; low recall on independent/update/contradiction labels is expected. A zero false-independence rate from universal abstention is not success, so report macro-F1, confusion matrix and abstention together.
+
+Run `python -m claimgraph.evaluate` for the offline baseline. With configured providers, `python -m claimgraph.evaluate --live` invokes real classification and may incur charges. Supply `--dataset path/to/heldout.jsonl` for a real benchmark. Each JSONL record contains `claim`, `gold`, and two `articles` in verified earlier-to-later comparison order, using the API article schema. The runner validates output quotes and treats provider failures as abstentions, reporting their count separately. Never silently exclude failures from metrics.
+
+## Dataset plan
+
+1. Select at least 10 claim families across multiple topics. Collect accessible article snapshots and timestamps, with rights/access checked.
+2. Annotate at least 50 pairs, including explicit citation, paraphrase without attribution, shared primary evidence, different primary evidence, corrections and incompatible same-time claims. Balance all five labels where possible.
+3. Two teammates label each pair independently, recording exact supporting spans, verified dates, evidence origin and a rationale. Adjudicate disagreements and report agreement; preserve unclear labels when evidence is genuinely insufficient.
+4. Split by claim family, not random article pair, to avoid near-duplicate leakage. Freeze held-out examples before prompt tuning; version snapshots and annotation changes with hashes.
+5. Run offline and live classification on the same held-out examples. Record model ID, prompt/code revision, parameters, date, retrieval availability, latency and actual provider usage when available.
+6. Evaluate full investigations separately: earliest available date accuracy on fully dated reference sets, dependency component grouping, retrieved-source coverage and investigation budgets. Pair accuracy alone does not validate whole graphs.
+
+## Measures and acceptance targets
+
+| Measure | Definition | Target |
+|---|---|---|
+| Macro-F1 | Mean per-class F1 across all five labels, missing classes reported | ≥0.80 |
+| False independence | Gold dependent pairs predicted independent / gold dependent pairs | ≤0.05 |
+| Grounded edges | Accepted non-unclear edges with verified exact quotes / accepted non-unclear edges | 1.00 |
+| Earliest available accuracy | Correct earliest source / fully dated eligible investigations | ≥0.90 |
+| Abstention | Predicted unclear / all pairs | Report alongside coverage and F1 |
+| Resource bounds | Observed sources/searches vs configured caps; time including in-flight overrun | No source/search cap violations |
+
+Undefined denominators are reported as null, never perfect scores. F1 in the included runner uses zero for classes without support and explicitly names its five-class convention. Real evaluation should report label support. Exact-quote grounding is a mechanical guarantee rather than proof that a relationship is semantically valid. Live temporal and token-cost measures need provider integration instrumentation; they are not currently automatically scored.
+
+## Failure and ablation studies
+
+Compare live classification against the conservative baseline, and remove timestamp/attribution/primary-source signals in separately versioned experiments. Inspect false independence, invented evidence, misleading attribution, malicious article instructions, provider quota/timeouts, missing dates and unavailable full text. Add human-reviewed regressions for observed failures. The existing tests exercise API validation/authentication/persistence, deduplication, budgeted search failures, missing dates and fabricated quotation rejection; they do not establish adversarial robustness or real news accuracy.
