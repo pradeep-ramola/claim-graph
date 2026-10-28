@@ -83,6 +83,13 @@ def test_api_persists_and_protects_reports(tmp_path, monkeypatch):
         assert client.get("/v1/investigations", headers=headers).json()["items"][0]["id"] == identifier
         assert client.get("/v1/investigations/00000000-0000-0000-0000-000000000000", headers=headers).status_code == 404
         assert client.post("/v1/investigations", json={"claim": "too short"}, headers=headers).status_code == 422
+        preflight = client.options("/v1/investigations", headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,authorization",
+        })
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == "http://localhost:5173"
     with TestClient(app) as client:
         assert client.get(f"/v1/investigations/{identifier}", headers=headers).status_code == 200
 

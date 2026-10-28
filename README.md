@@ -28,7 +28,7 @@ When the same claim appears across many outlets, article count alone does not es
 | SQLite report persistence and investigation trace | Implemented |
 | FastAPI and graph JSON endpoints | Implemented |
 | Human-labelled real-news evaluation | Planned |
-| End-user lineage graph UI | Planned |
+| Configurable React lineage workbench | Implemented |
 
 ## Agent workflow
 
@@ -77,6 +77,27 @@ python -m venv .venv
 ```
 
 Open the interactive API at http://127.0.0.1:8000/docs.
+
+### Web interface
+
+The UI is a separate React/Vite application in `frontend/`. Keep the API running in one terminal, then start the frontend in a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:5173. The workbench provides claim entry, configurable investigation limits, recent reports, a directed lineage graph, relationship evidence, warnings, agent trace, and JSON export.
+
+By default the UI calls `http://127.0.0.1:8000`. Change the API URL at runtime through **API settings**, or copy `frontend/.env.example` to `frontend/.env.local` and set:
+
+```dotenv
+VITE_CLAIMGRAPH_API_URL=https://your-api.example.com
+VITE_CLAIMGRAPH_TOKEN=
+```
+
+`VITE_CLAIMGRAPH_TOKEN` is optional and should only be used for a shared prototype token. Tavily and Buffalo BullsAI keys always stay on the API server; never place provider keys in frontend environment files. For a deployed frontend, add its exact origin to the server's comma-separated `CLAIMGRAPH_CORS_ORIGINS` value.
 
 ### Offline example
 
@@ -137,13 +158,15 @@ Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Au
 ```powershell
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m claimgraph.evaluate
+cd frontend
+npm run build
 ```
 
 The checked-in evaluation data is synthetic and validates the harness, not real-world accuracy. The proposal's performance targets require a held-out, human-reviewed news dataset.
 
 ## Current limitations and roadmap
 
-- No end-user UI is included yet; `/docs` and the graph endpoint are the current interfaces.
+- Investigations are synchronous; long live runs currently keep the browser request open rather than streaming progress from a background job.
 - Publication dates, authors, source types, and named attribution may be missing from retrieved material.
 - Supplied and discovered links can be extracted through Tavily, but inaccessible and paywalled pages remain unavailable.
 - Exact-quote validation can reject non-unclear model evidence when readable text differs from raw Markdown formatting; optional invalid evidence is dropped from `unclear` results while preserving the rationale.
@@ -151,7 +174,7 @@ The checked-in evaluation data is synthetic and validates the harness, not real-
 - Independent reporting is accepted only with explicit evidence of distinct primary sourcing.
 - Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal evaluation.
 
-The next product milestone is a web interface with claim entry, investigation progress, a color-coded directed graph, clickable source nodes, evidence inspection, warnings, and report history.
+The next product milestone is a durable job queue with cancellation and progress streaming, followed by human-reviewed real-news evaluation.
 
 ## Documentation
 
@@ -189,4 +212,4 @@ ClaimGraph does not determine truth from article counts, treat repeated reportin
 
 ## Status
 
-🚧 **In development** — the backend prototype is operational; the end-user UI and human-reviewed evaluation remain in progress.
+🚧 **In development** — the agent backend and configurable end-user workbench are operational; durable background execution and human-reviewed evaluation remain in progress.

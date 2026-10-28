@@ -19,6 +19,7 @@ flowchart TD
     D -->|Yes or budget exhausted| G[Dependency components and uncertainty report]
     G --> DB[(SQLite report and trace)]
     DB --> O[Report and graph API]
+    O --> UI[Separate React lineage workbench]
 ```
 
 ## Agent state and decisions
@@ -53,7 +54,9 @@ Only dependent edges collapse groups. A claimed independent relation inside one 
 
 External text is untrusted prompt data; the classifier system prompt explicitly denies it authority. Output is parsed and validated rather than executed. Fixed provider URLs receive credentials from process environment. Exception bodies and keys are excluded from reports. API records include source text, hashes and decision traces for reproducibility; retention/deletion and per-user access controls need design before private-data deployment. No email, publishing, account actions, truth scores or paywall bypass are implemented.
 
-SQLite stores completed/partial reports atomically. A request interrupted before save is lost; durable resumable jobs are not implemented. Synchronous API operations run in FastAPI's worker pool. Long investigations should later move to a bounded job queue with cancellation, checkpoints and idempotency keys. Current shared-token access is suitable for a local team prototype only. No UI is included; OpenAPI and the graph endpoint support testing and future frontend integration.
+SQLite stores completed/partial reports atomically. A request interrupted before save is lost; durable resumable jobs are not implemented. Synchronous API operations run in FastAPI's worker pool. Long investigations should later move to a bounded job queue with cancellation, checkpoints and idempotency keys. Current shared-token access is suitable for a local team prototype only.
+
+The separate React/Vite workbench calls only the documented HTTP API. Its API base URL can be configured at build time or changed locally at runtime, so the frontend can be deployed independently. It renders directional source relationships, evidence, warnings, report history and the agent trace; it does not infer or alter relationships. Provider credentials remain server-side. CORS is restricted to the comma-separated `CLAIMGRAPH_CORS_ORIGINS` allowlist, which defaults to the two local Vite origins.
 
 ## Alternatives
 

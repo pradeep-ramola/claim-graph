@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from .engine import investigate
 from .models import InvestigationRequest, Report
@@ -19,6 +20,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ClaimGraph API", version="0.1.0", lifespan=lifespan,
               description="Evidence-backed source lineage. No truth verdict. Live mode requires configured providers.")
+
+cors_origins = [origin.strip() for origin in os.environ.get(
+    "CLAIMGRAPH_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"
+).split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 def authorize(authorization: str | None = Header(default=None)):
