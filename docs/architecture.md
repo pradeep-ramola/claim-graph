@@ -7,8 +7,10 @@ News readers, journalists and researchers supply a specific claim and optional s
 ```mermaid
 flowchart TD
     U[Claim and optional full-text sources] --> API[FastAPI validation and bearer authentication]
-    API --> P[Bounded investigation controller]
-    P --> S[Tavily search and accessible full text]
+    API --> P[Buffalo BullsAI bounded action planner]
+    P -->|search| S[Tavily search and accessible full text]
+    P -->|extract observed URL| X[Tavily Extract]
+    X --> I
     S --> I[Normalize URLs and retain source content hashes]
     I --> C[Pairwise classifier]
     C --> V[Validate IDs and verbatim quotes]
@@ -21,21 +23,23 @@ flowchart TD
 
 ## Agent state and decisions
 
-State contains claim, pending articles, visited canonical URLs, source records, compared pairs, relation edges, trace, warnings, search count and monotonic time. The controller chooses among inspecting pending evidence, searching a newly discovered citation, searching primary evidence after ambiguity, retrying failed retrieval, and stopping. This is an evidence-dependent loop rather than a single search/summarize prompt. It is a deterministic policy controller with an LLM analysis tool, not an autonomous multi-agent system.
+State contains the claim, pending articles, visited canonical URLs, permitted seed/discovered URLs, source records, compared pairs, relation edges, trace, warnings, tool counters and monotonic time. Buffalo BullsAI receives a bounded summary of that state and chooses one structured action: `search`, `extract`, or `stop`. Python validates the action, rejects extraction targets that were not supplied or observed, executes Tavily, compares newly inspected sources, and returns the updated state to the planner. A conservative deterministic policy takes over if planning fails. This is a bounded single-agent tool loop, not an unrestricted or multi-agent system.
 
-Limits: 2–20 sources, 1–5 searches, and 5–180 seconds checked between tool calls. The default is 8 sources, 3 searches, 90 seconds. Each network request has a 20-second timeout and at most two attempts, so the wall-clock limit is cooperative and can overrun during an in-flight call. Pairwise classification is O(n²), at most 190 calls for 20 sources; use small limits for live testing. No claim of a strict cost or token cap is made.
+Limits: 2–20 sources, 1–5 searches, 0–10 extractions, 1–20 planned steps, and 5–180 seconds checked between tool calls. Defaults are 8 sources, 3 searches, 3 extractions, 8 steps and 90 seconds. Each network request has a 20-second timeout and at most two attempts, so the wall-clock limit is cooperative and can overrun during an in-flight call. Pairwise classification is O(n²), at most 190 calls for 20 sources; use small limits for live testing. No claim of a strict cost or token cap is made.
 
 ## Tool contracts
 
 | Tool | Input | Output | Errors and response |
 |---|---|---|---|
+| Plan next action | Claim and bounded investigation-state summary | Structured search, extract or stop action with reason | Invalid action/URL: reject and use conservative fallback |
 | Search/full-text retrieval | Claim or follow-up query, remaining source budget | Accessible full-text articles | Missing credentials: 503; transient failure: bounded retry, partial report |
+| Extract observed URL | Up to five supplied or discovered URLs | Focused full-text source records | Unobserved URL: reject; provider failure: return control to planner |
 | Normalize/deduplicate | Article URL, text | Canonical URL, SHA-256 content hash | Invalid URLs rejected; repeated canonical URLs skipped |
 | Compare/classify | Claim and two full-text sources | Typed relation, rationale, source-specific quotes | Invalid JSON/IDs/quotes: abstain and trace recovery |
 | Graph builder | Sources and verified edges | Dependency components and annotated pair graph | Unknown independence never inferred from isolated nodes |
 | Report store | Validated report or UUID | Persisted JSON or missing record | Parameterized SQLite, context-managed transactions |
 
-Full-text extraction is delegated to Tavily. Search snippets are excluded when raw content is unavailable. Markdown hyperlinks are extracted from returned text, and provider publication timestamps are retained only when timezone-aware. Dates and links may still be missing; authors and named-source metadata are not extracted into separate fields. Therefore citation-driven replanning is strongest with supplied metadata. Dedicated HTML/PDF fetching, comprehensive metadata extraction, robots handling and paywall detection are future work; arbitrary URLs are never directly fetched by this server. This avoids a direct URL-fetch SSRF surface. Provider access policies still require verification before broader deployment.
+Full-text search and URL extraction are delegated to Tavily. Search snippets are excluded when raw content is unavailable. The planner may extract only URLs supplied by the user or discovered in already retrieved Markdown; ClaimGraph never directly fetches arbitrary URLs. Markdown hyperlinks are extracted from returned text, and provider publication timestamps are retained only when timezone-aware. Dates and links may still be missing; authors and named-source metadata are not extracted into separate fields. Dedicated HTML/PDF parsing, comprehensive metadata extraction, robots handling and paywall detection are future work.
 
 ## Relation schema
 

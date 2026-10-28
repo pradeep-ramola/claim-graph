@@ -17,8 +17,9 @@ When the same claim appears across many outlets, article count alone does not es
 
 | Capability | Status |
 |---|---|
-| Bounded evidence-driven investigation loop | Implemented |
-| Tavily web search and full-text retrieval | Implemented |
+| Buffalo BullsAI structured action planner | Implemented |
+| Bounded search, extraction, comparison, and stop loop | Implemented |
+| Tavily web search and URL extraction | Implemented |
 | Buffalo BullsAI structured source comparison | Implemented |
 | Buffalo-only classifier endpoint enforcement | Implemented |
 | URL normalization and source deduplication | Implemented |
@@ -34,7 +35,11 @@ When the same claim appears across many outlets, article count alone does not es
 ```text
 User claim
     ↓
-Search accessible news and web sources with Tavily
+Buffalo BullsAI selects a structured search, extract, or stop action
+    ↓
+Python validates budgets, queries, and permitted URLs
+    ↓
+Tavily searches the web or extracts supplied/discovered URLs
     ↓
 Inspect full text, links, dates, and attribution
     ↓
@@ -49,7 +54,7 @@ Build the source-lineage graph
 Persist an evidence-backed report and audit trace
 ```
 
-The next search depends on evidence discovered during the investigation. Execution stops when observed lineage resolves or a configured source, search, or time budget is reached.
+Each planning decision depends on the accumulated sources, relationships, discovered URLs, trace, and remaining budgets. The LLM may propose only schema-validated actions, extraction is limited to URLs supplied by the user or observed in retrieved evidence, and a conservative deterministic policy takes over if planning fails.
 
 ## Relationship labels
 
@@ -104,6 +109,8 @@ $payload = @{
   mode = 'live'
   max_sources = 4
   max_searches = 2
+  max_extractions = 2
+  max_steps = 6
   max_seconds = 90
 } | ConvertTo-Json
 
@@ -111,7 +118,7 @@ Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
   -Method Post -ContentType application/json -Body $payload
 ```
 
-Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. Seed URLs guide searches; the service does not directly fetch arbitrary submitted URLs.
+Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. The planner can send seed URLs and links discovered in retrieved sources to Tavily Extract. It cannot invent extraction targets, and ClaimGraph never directly fetches arbitrary URLs.
 
 ## API
 
@@ -138,8 +145,8 @@ The checked-in evaluation data is synthetic and validates the harness, not real-
 
 - No end-user UI is included yet; `/docs` and the graph endpoint are the current interfaces.
 - Publication dates, authors, source types, and named attribution may be missing from retrieved material.
-- Discovered links guide follow-up Tavily searches but are not directly fetched by the API.
-- Exact-quote validation can reject model evidence when readable text differs from raw Markdown formatting.
+- Supplied and discovered links can be extracted through Tavily, but inaccessible and paywalled pages remain unavailable.
+- Exact-quote validation can reject non-unclear model evidence when readable text differs from raw Markdown formatting; optional invalid evidence is dropped from `unclear` results while preserving the rationale.
 - Earliest available means earliest dated source in the retrieval scope, not a guaranteed global origin.
 - Independent reporting is accepted only with explicit evidence of distinct primary sourcing.
 - Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal evaluation.

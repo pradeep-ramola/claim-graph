@@ -5,7 +5,7 @@ Sources: the original checked-in Milestone 1 proposal and the shared project con
 | Visible requirement | Evidence | Status |
 |---|---|---|
 | Specific users and task | Proposal problem statement | Draft complete |
-| Why an agent | Architecture controller and evidence-driven replan trace | Implemented |
+| Why an agent | Buffalo BullsAI action planner, structured search/extract/stop tools, and evidence-driven trace | Implemented |
 | PEAS | Proposal PEAS | Draft complete |
 | Tool inventory with inputs/outputs/errors | Architecture tool contracts | Documented |
 | At least 3 measurable criteria | Evaluation protocol | Targets defined; real performance unmeasured |
@@ -16,7 +16,7 @@ Sources: the original checked-in Milestone 1 proposal and the shared project con
 | Earliest evidence | Known-date minimum and scope warnings | Implemented; live timestamp extraction limited |
 | Five relation labels | Typed relation enum and live classifier | Implemented; offline baseline supports dependency/unclear only |
 | Prevent false independence | Dependency-only components, abstention, quote validation | Implemented; human benchmark pending |
-| Search, retrieve, extract, compare, classify, graph | Provider/controller/graph modules | Retrieval delegated; metadata extraction partial |
+| Search, retrieve, extract, compare, classify, graph | Planner/provider/controller/graph modules | Search and observed-URL extraction implemented; metadata extraction partial |
 | No truth verdict, fabricated links, paywall bypass | Scope and conservative outputs | Designed; provider compliance needs review |
 | Human-reviewed evaluation | Evaluation runner and annotation protocol | Harness and synthetic fixtures complete; human dataset pending |
 | Dedicated project repository | `pradeep-ramola/claim-graph` | Created; collaborator and instructor permissions still require team verification |

@@ -39,6 +39,8 @@ class InvestigationRequest(BaseModel):
     articles: list[Article] = Field(default_factory=list, max_length=20)
     max_sources: int = Field(default=8, ge=2, le=20)
     max_searches: int = Field(default=3, ge=1, le=5)
+    max_extractions: int = Field(default=3, ge=0, le=10)
+    max_steps: int = Field(default=8, ge=1, le=20)
     max_seconds: int = Field(default=90, ge=5, le=180)
 
     @model_validator(mode="after")
@@ -69,6 +71,25 @@ class Edge(BaseModel):
 class Event(BaseModel):
     action: str
     detail: str
+
+
+class AgentAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["search", "extract", "stop"]
+    reason: str = Field(min_length=1, max_length=500)
+    query: str | None = Field(default=None, max_length=400)
+    urls: list[HttpUrl] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def action_arguments(self):
+        if self.action == "search" and not (self.query and self.query.strip()):
+            raise ValueError("Search actions require a query")
+        if self.action == "extract" and not self.urls:
+            raise ValueError("Extract actions require URLs")
+        if self.action == "stop" and (self.query or self.urls):
+            raise ValueError("Stop actions cannot include query or URLs")
+        return self
 
 
 class Report(BaseModel):

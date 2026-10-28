@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from claimgraph.api import app
 from claimgraph.engine import investigate
-from claimgraph.models import Edge, Evidence, InvestigationRequest, Relation
+from claimgraph.models import AgentAction, Edge, Evidence, InvestigationRequest, Relation
 from claimgraph.providers import ProviderError
 
 
@@ -189,6 +189,60 @@ def test_live_provider_rejects_non_buffalo_or_unsafe_base_urls(monkeypatch, base
     monkeypatch.setenv("TAVILY_API_KEY", "dummy-test-value")
     with pytest.raises(ProviderError, match="Buffalo BullsAI"):
         LiveProvider()
+
+
+def test_agent_planner_chooses_search_query():
+    class PlannedSearch(BadClassifier):
+        def __init__(self):
+            self.queries = []
+
+        def plan(self, claim, state):
+            return AgentAction(action="search", query='"Company X" original layoff announcement',
+                               reason="Find the earliest primary statement.")
+
+        def search(self, query, limit):
+            self.queries.append(query)
+            return fixture_request().articles[:2]
+
+    provider = PlannedSearch()
+    result = investigate(fixture_request(mode="live", articles=[], max_sources=2), provider)
+    assert provider.queries == ['"Company X" original layoff announcement']
+    assert any(event.action == "plan_action" and "search" in event.detail for event in result.trace)
+
+
+def test_agent_extracts_only_supplied_or_discovered_urls():
+    class PlannedExtract(BadClassifier):
+        def __init__(self):
+            self.extracted = []
+
+        def plan(self, claim, state):
+            return AgentAction(action="extract", urls=["https://invented.example/not-observed"],
+                               reason="Inspect a claimed source.")
+
+        def extract(self, urls, query):
+            self.extracted.extend(urls)
+            return fixture_request().articles[:2]
+
+    provider = PlannedExtract()
+    req = fixture_request(mode="live", articles=[], seed_urls=["https://wire.example/report"],
+                          max_sources=2, max_extractions=1)
+    result = investigate(req, provider)
+    assert provider.extracted == ["https://wire.example/report"]
+    assert any("unobserved extraction URLs" in warning for warning in result.warnings)
+    assert any(event.action == "extract" for event in result.trace)
+
+
+def test_unclear_classification_keeps_rationale_and_drops_unverified_optional_quote():
+    class UnclearClassifier(BadClassifier):
+        def classify(self, claim, earlier, later):
+            return Edge(source=earlier.id, target=later.id, relation=Relation.unclear,
+                        rationale="The available sources do not expose their underlying evidence.",
+                        evidence=[Evidence(source_id=earlier.id, quote="normalized but not verbatim")])
+
+    result = investigate(fixture_request(mode="live", max_sources=2), UnclearClassifier())
+    assert result.edges[0].relation == Relation.unclear
+    assert result.edges[0].rationale.startswith("The available sources")
+    assert result.edges[0].evidence == []
 
 
 def test_evaluation_does_not_treat_no_dependent_cases_as_perfect():
