@@ -9,16 +9,24 @@ ClaimGraph is a bounded, single-agent system for tracing how news claims move be
 | React/Vite provenance workbench (user entry point) | Accepts a claim and limits, starts an investigation, and renders reports, graphs, evidence, warnings, and traces. | User form input; API health, report, list, and graph JSON | Investigation POST requests; browser UI state; API URL in `localStorage`; optional shared token in `sessionStorage` |
 | FastAPI HTTP API | Validates requests, applies optional bearer authentication and CORS, invokes the agent, and exposes stored reports. | HTTP JSON, headers, environment configuration, SQLite reports | HTTP JSON responses and one persisted report for each completed investigation |
 | ClaimGraph bounded agent | Maintains investigation state and chooses when to plan, retrieve, inspect, compare, recover, or stop. | Validated request, retrieved articles, planner actions, tool counters, elapsed time | In-memory sources, edges, warnings, trace events, and a final `Report` |
-| Buffalo BullsAI action planner | Selects one structured `search`, `extract`, or `stop` action from bounded state. | Claim, source summaries, relationship summaries, allowed URLs, recent trace, and remaining budgets | Nothing; it returns one JSON action to the agent |
-| Tavily Search tool and external service | Finds accessible web results and returns raw page content and metadata. | Planner-approved query and remaining source limit | Nothing in ClaimGraph; it returns Tavily JSON over HTTPS |
-| Tavily Extract tool and external service | Extracts focused Markdown from user-supplied or already-discovered URLs. | At most five permitted URLs and the claim | Nothing in ClaimGraph; it returns Tavily JSON over HTTPS |
-| Buffalo BullsAI relationship classifier and external service | Labels a source pair as dependent, independent, update, contradiction, or unclear with proposed evidence. | Claim and two bounded full-text source records | Nothing; it returns one JSON edge to the agent |
-| Deterministic validator and graph builder | Canonicalizes URLs, deduplicates content, verifies exact quotations, collapses dependency components, and preserves unresolved edges. | Articles, model-produced actions and edges, hashes, dates, and limits | Validated in-memory sources, edges, evidence chains, warnings, and stop reason |
-| SQLite report store | Saves and retrieves validated report JSON with parameterized SQL. | Validated `Report`, UUID, pagination limit, and offset | `reports` rows in `data/claimgraph.sqlite3` or configured `CLAIMGRAPH_DB` |
-| User-supplied request data source | Supplies the claim, context, date, seed URLs, offline articles, and budgets. | User knowledge and optional article text | Nothing |
-| Accessible public-web data source | Supplies news articles, press releases, official statements, and public pages through Tavily. | Public web content | Nothing in ClaimGraph |
-| Stored-report data source | Supplies previously completed report JSON and creation timestamps. | SQLite `reports` table | Nothing; writes are owned by the SQLite report store |
-| Process-environment configuration source | Supplies provider keys, BullsAI URL/model, database path, CORS origins, and optional API token. | Server process environment | Nothing |
+| Run-investigation orchestration tool | Runs the bounded state machine and produces one report from one validated request. | `InvestigationRequest`, provider adapter, counters, and elapsed time | One in-memory `Report` passed to the store |
+| Plan-next-action tool | Selects one structured `search`, `extract`, or `stop` action from bounded state. | Claim, source/relationship summaries, allowed URLs, recent trace, and remaining budgets | nothing |
+| Tavily Search tool | Requests accessible full-text results for one planner-approved query. | Query, remaining source limit, and Tavily credential | nothing |
+| Tavily Extract tool | Requests focused Markdown for user-supplied or already-discovered URLs. | At most five permitted URLs, claim, and Tavily credential | nothing |
+| Compare/classify-pair tool | Proposes one relationship label, rationale, and source-specific evidence. | Claim and two bounded full-text `Source` records | nothing |
+| Normalize-and-deduplicate tool | Canonicalizes a URL, hashes article text, and skips already-visited canonical URLs. | Article URL and text | Canonical URL, SHA-256 hash, and updated in-memory visited set |
+| Validate-relationship tool | Rejects wrong IDs, missing evidence, fabricated quotations, and unsupported two-source labels. | Proposed edge and its two source texts | Accepted edge or a validation error that triggers `unclear` |
+| Build-lineage-graph tool | Collapses only dependency components and computes earliest dated and unresolved sources. | Validated sources, edges, and timestamps | In-memory evidence chains, warnings, stop reason, and summary |
+| Save-report tool | Inserts one validated report JSON document using parameterized SQL. | Validated `Report` | One `reports` row in SQLite |
+| Get/list-report tool | Retrieves one report or bounded report metadata pages. | UUID, list limit, and offset | nothing |
+| Save-frontend-API-settings tool | Tests and stores the selected API base URL and optional shared token. | User-entered URL and token | `claimgraph.apiUrl` in `localStorage` and `claimgraph.token` in `sessionStorage` |
+| Export-report-JSON tool | Creates a browser download containing the currently displayed report. | One visible `Report` | One user-requested local JSON download |
+| Buffalo BullsAI gateway (external service) | Hosts the configured model used by the planner and relationship classifier. | HTTPS chat-completion requests from the backend | nothing |
+| Tavily API (external service) | Searches and extracts accessible public-web content for the two Tavily tools. | Fixed-host HTTPS search/extract requests | nothing |
+| User-supplied request data source | Supplies the claim, context, date, seed URLs, offline articles, and budgets. | User knowledge and optional article text | nothing |
+| Accessible public-web data source | Supplies news articles, press releases, official statements, and public pages through Tavily. | Public web content | nothing |
+| Stored-report data source | Supplies previously completed report JSON and creation timestamps. | SQLite `reports` table | nothing |
+| Process-environment configuration source | Supplies provider keys, BullsAI URL/model, database path, CORS origins, and optional API token. | Server process environment | nothing |
 
 ## 2. Environment
 
@@ -75,14 +83,21 @@ No tool has an `irreversible` risk level. ClaimGraph does not publish, message, 
 | `PLAN` | Valid planner action is `search` | `SEARCH` | Planner loop at most `max_steps` (1–20) |
 | `PLAN` | Valid planner action is permitted `extract` | `EXTRACT` | Planner loop at most `max_steps`; allowed-URL set at most 20 |
 | `PLAN` | Valid planner action is `stop` after enough evidence | `FINALIZE` | Planner loop at most `max_steps` |
+| `PLAN` | Planner requests `stop` before two sources while search budget remains | `RECOVER` | At most once per planner step; total planner steps at most 20 |
+| `PLAN` | First BullsAI attempt receives a retryable HTTP/transport failure | `PLAN` | Exactly one network retry; at most 2 attempts, 20 seconds each |
 | `PLAN` | Planner output violates schema or proposes an unobserved URL | `RECOVER` | Planner loop at most `max_steps`; provider call at most 2 attempts |
+| `SEARCH` | First Tavily attempt receives a retryable HTTP/transport failure | `SEARCH` | Exactly one network retry; at most 2 attempts, 20 seconds each |
 | `SEARCH` | Tavily returns accessible full text | `INSPECT` | Search calls at most `max_searches` (1–5); network attempts at most 2 per call |
 | `SEARCH` | Tool error, timeout, or empty full text | `RECOVER` | Same search and network limits |
+| `EXTRACT` | First Tavily attempt receives a retryable HTTP/transport failure | `EXTRACT` | Exactly one network retry; at most 2 attempts, 20 seconds each |
 | `EXTRACT` | Tavily returns accessible full text | `INSPECT` | Extraction calls at most `max_extractions` (0–10); URLs at most 5 per call |
 | `EXTRACT` | Tool error, timeout, no text, or exhausted extraction budget | `RECOVER` | Same extraction and network limits |
 | `INSPECT` | Canonical URL was already visited | `BUDGET_CHECK` | Pending/retained sources at most 20 |
 | `INSPECT` | New source is normalized and hashed | `COMPARE` | Retained sources at most `max_sources` (2–20) |
+| `COMPARE` | First BullsAI attempt receives a retryable HTTP/transport failure | `COMPARE` | Exactly one network retry; at most 2 attempts, 20 seconds each |
 | `COMPARE` | A not-yet-compared source pair exists | `VALIDATE_EDGE` | Each pair once; at most 190 comparisons |
+| `COMPARE` | Second classifier attempt fails or response schema is invalid | `RECOVER` | Retry loop ends after attempt 2; pair becomes `unclear` |
+| `COMPARE` | No earlier source exists for the first inspected source | `UPDATE_GRAPH` | Happens once per investigation |
 | `VALIDATE_EDGE` | IDs and required verbatim evidence validate | `UPDATE_GRAPH` | Each pair once |
 | `VALIDATE_EDGE` | Schema, IDs, or evidence fail validation | `RECOVER` | Each pair once; edge is downgraded to `unclear` |
 | `UPDATE_GRAPH` | Source, edge, links, and trace are recorded | `BUDGET_CHECK` | Sources at most 20; links per source at most 50 |
@@ -132,6 +147,13 @@ No tool has an `irreversible` risk level. ClaimGraph does not publish, message, 
 **Runtime gate status.** ClaimGraph has no in-product human approval gate because its runtime actions are bounded reads plus writing its own local report; it cannot publish, contact people, change source data, spend money, or delete data. Exact-quote validation and automatic downgrade to `unclear` are hard evidence gates, not human gates. Exporting JSON requires an explicit user click.
 
 **External-use gate.** A human must review any relationship before it is quoted in an article, submitted as a factual conclusion, or used for a consequential decision. The reviewer checks the source pages, exact quotations, direction, and label. Open risk: the current UI displays evidence but does not implement approve/edit/reject controls or reviewer identity.
+
+| Gated action | Gate rule | Current enforcement |
+|---|---|---|
+| Irreversible external action | Approval is required immediately before the action | Not applicable: ClaimGraph has no irreversible or external-write tool |
+| Use a relationship in publication or a consequential decision | Review before use when estimated correctness is below `t = 0.90` | Stricter temporary rule: all such use requires review because confidence is not calibrated |
+| Accept a relation with missing, invalid, or non-verbatim evidence | Never approve automatically | Enforced in code by rejection and downgrade to `unclear` |
+| Export one report JSON file | User must deliberately click **Export JSON** | Enforced in the frontend; this is a user-action gate, not a reviewer gate |
 
 **Maximum-expected-utility threshold.** Let `L = 60 analyst-minutes` be the estimated loss from externally accepting one false independence/dependency relationship, and let `r = 6 analyst-minutes` be the cost of reviewing one relationship. In the same unit, `t = 1 − r / L = 1 − 6 / 60 = 0.90`. A calibrated correctness estimate below 0.90 must be reviewed; at or above 0.90, review could be skipped under this cost model. Open risk: the classifier does not produce calibrated probabilities, so the current policy is stricter—every externally relied-upon relationship is reviewed, and missing/invalid evidence is automatically `unclear`. This applies maximum expected utility as described by Russell and Norvig, *Artificial Intelligence: A Modern Approach*, 4th US ed., Ch. 16.
 
