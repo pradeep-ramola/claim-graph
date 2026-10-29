@@ -1,191 +1,294 @@
 # ClaimGraph Architecture Review
 
-ClaimGraph is a bounded, single-agent system for tracing how news claims move between accessible sources. It produces evidence-backed lineage relationships and explicit uncertainty; it does not issue a truth verdict, publish content, bypass access controls, or take irreversible actions.
+ClaimGraph helps news readers, journalists, and researchers trace how a claim moves between accessible sources. One bounded agent searches, inspects attribution, compares evidence, and produces a lineage graph with cited quotations and uncertainty. It identifies the earliest **observed** dated source, not a guaranteed original source. Repeated reporting is not counted as independent confirmation. The relationship labels are `independent`, `dependent`, `update`, `contradiction`, and `unclear`. `dependent` identifies attributed reuse (child report → cited source), `independent` requires affirmative evidence of separate sourcing, `update` identifies later information extending an earlier report, and `contradiction` requires incompatible statements about the same claim. Missing links or different wording alone do not establish independence; insufficient evidence is `unclear`.
+
+This document specifies the proposed architecture and its operating rules. Limits, transitions, and controls below are design requirements. Named **open risk** entries identify unresolved design dependencies. The system does not publish content, contact people, purchase anything, bypass access controls, or modify external sources.
 
 ## 1. Component list
 
+“Writes” identifies application-owned state changes; returned values appear in section 3. A read-only component writes “nothing.” Remote-provider retention is treated separately in section 5.
+
 | Name | What it does, in one sentence | What it reads | What it writes |
 |---|---|---|---|
-| React/Vite provenance workbench (user entry point) | Accepts a claim and limits, starts an investigation, and renders reports, graphs, evidence, warnings, and traces. | User form input; API health, report, list, and graph JSON | Investigation POST requests; browser UI state; API URL in `localStorage`; optional shared token in `sessionStorage` |
-| FastAPI HTTP API | Validates requests, applies optional bearer authentication and CORS, invokes the agent, and exposes stored reports. | HTTP JSON, headers, environment configuration, SQLite reports | HTTP JSON responses and one persisted report for each completed investigation |
-| ClaimGraph bounded agent | Maintains investigation state and chooses when to plan, retrieve, inspect, compare, recover, or stop. | Validated request, retrieved articles, planner actions, tool counters, elapsed time | In-memory sources, edges, warnings, trace events, and a final `Report` |
-| Run-investigation orchestration tool | Runs the bounded state machine and produces one report from one validated request. | `InvestigationRequest`, provider adapter, counters, and elapsed time | One in-memory `Report` passed to the store |
-| Plan-next-action tool | Selects one structured `search`, `extract`, or `stop` action from bounded state. | Claim, source/relationship summaries, allowed URLs, recent trace, and remaining budgets | nothing |
-| Tavily Search tool | Requests accessible full-text results for one planner-approved query. | Query, remaining source limit, and Tavily credential | nothing |
-| Tavily Extract tool | Requests focused Markdown for user-supplied or already-discovered URLs. | At most five permitted URLs, claim, and Tavily credential | nothing |
-| Compare/classify-pair tool | Proposes one relationship label, rationale, and source-specific evidence. | Claim and two bounded full-text `Source` records | nothing |
-| Normalize-and-deduplicate tool | Canonicalizes a URL, hashes article text, and skips already-visited canonical URLs. | Article URL and text | Canonical URL, SHA-256 hash, and updated in-memory visited set |
-| Validate-relationship tool | Rejects wrong IDs, missing evidence, fabricated quotations, and unsupported two-source labels. | Proposed edge and its two source texts | Accepted edge or a validation error that triggers `unclear` |
-| Build-lineage-graph tool | Collapses only dependency components and computes earliest dated and unresolved sources. | Validated sources, edges, and timestamps | In-memory evidence chains, warnings, stop reason, and summary |
-| Save-report tool | Inserts one validated report JSON document using parameterized SQL. | Validated `Report` | One `reports` row in SQLite |
-| Get/list-report tool | Retrieves one report or bounded report metadata pages. | UUID, list limit, and offset | nothing |
-| Save-frontend-API-settings tool | Tests and stores the selected API base URL and optional shared token. | User-entered URL and token | `claimgraph.apiUrl` in `localStorage` and `claimgraph.token` in `sessionStorage` |
-| Export-report-JSON tool | Creates a browser download containing the currently displayed report. | One visible `Report` | One user-requested local JSON download |
-| Buffalo BullsAI gateway (external service) | Hosts the configured model used by the planner and relationship classifier. | HTTPS chat-completion requests from the backend | nothing |
-| Tavily API (external service) | Searches and extracts accessible public-web content for the two Tavily tools. | Fixed-host HTTPS search/extract requests | nothing |
-| User-supplied request data source | Supplies the claim, context, date, seed URLs, offline articles, and budgets. | User knowledge and optional article text | nothing |
-| Accessible public-web data source | Supplies news articles, press releases, official statements, and public pages through Tavily. | Public web content | nothing |
-| Stored-report data source | Supplies previously completed report JSON and creation timestamps. | SQLite `reports` table | nothing |
-| Process-environment configuration source | Supplies provider keys, BullsAI URL/model, database path, CORS origins, and optional API token. | Server process environment | nothing |
+| React/Vite workbench — user entry point | Accepts claims and budgets and displays source graphs, quotations, warnings, and traces. | User input; health/report/list/graph responses | Request messages, browser view state, connection settings |
+| FastAPI HTTP API | Validates requests, applies authentication and CORS, and routes investigation and report operations. | Request JSON, path/query/header fields, configuration | HTTP responses and request audit events |
+| ClaimGraph bounded agent | Chooses search, extraction, comparison, recovery, and stopping actions within controller-owned limits. | Validated request, source evidence, counters, planner output | Request working state, graph, warnings, decision events |
+| Run-investigation tool | Coordinates one bounded investigation and saves its final validated report. | Investigation request and provider adapters | One report and its bounded trace |
+| Plan-next-action tool | Proposes one typed search, extract, or stop action. | Claim, bounded summaries, permitted URLs, budgets, recent events | nothing |
+| Health-check tool | Returns API availability status. | Health request and process status | nothing |
+| Tavily Search tool | Retrieves full-text candidates for a permitted query. | Query, source budget, provider credential | nothing |
+| Tavily Extract tool | Retrieves full text for supplied or discovered public URLs. | Permitted URLs, claim, provider credential | nothing |
+| Compare/classify-pair tool | Proposes a relationship and quotations for one source pair. | Claim and two source records | nothing |
+| Normalize/deduplicate tool | Canonicalizes a candidate URL and calculates its content hash. | Candidate URL and article text | nothing |
+| Validate-relationship tool | Checks IDs, labels, quotation matches, and required evidence coverage. | Candidate edge and named source texts | nothing |
+| Build-lineage-graph tool | Builds dependency components and preserves unresolved relationships and date uncertainty. | Validated sources, edges, timestamps | nothing |
+| Save-report tool | Inserts one validated immutable report in a transaction. | Report JSON and UUID | SQLite `reports` row |
+| Get/list/graph-report tool | Returns a saved report, bounded metadata page, or graph projection. | Report UUID or pagination; SQLite reports | nothing |
+| Save-connection-settings tool | Tests and saves the explicitly selected API URL and optional bearer token. | Settings form and API health response | Browser `localStorage` URL and `sessionStorage` token |
+| Export-report-JSON tool | Downloads the report currently visible to the user. | Visible report | One user-requested local JSON file |
+| Record-review-outcome operation — human only | Appends the downstream review request or one authorized outcome to a local register. | Report/edge IDs, reviewer, intended use, decision, corrections | Append-only `reviews.jsonl`; never changes original report |
+| Buffalo BullsAI gateway — external service | Supplies model responses for planning and pair classification. | HTTPS chat-completion payload | nothing in application-owned storage |
+| Tavily API — external service | Supplies search results and extracted public-page content. | Fixed-host HTTPS search/extract payload | nothing in application-owned storage |
+| Decision audit sink | Emits bounded, redacted runtime and failure events to operator logs. | Controller/provider/validation events | JSON Lines on server logging stream |
+| User-request data source | Supplies the claim, context, date, seed URLs, article bodies, and limits. | User knowledge and supplied text | nothing |
+| Public-web data source | Supplies accessible news, wire stories, press releases, and primary statements. | Public page content | nothing |
+| Tavily Search-result data source | Supplies search metadata and raw full text. | Search-response JSON | nothing |
+| Tavily Extract-result data source | Supplies extracted Markdown and metadata. | Extract-response JSON | nothing |
+| Model-response data source | Supplies untrusted candidate actions, labels, rationale, and quotations. | BullsAI response JSON | nothing |
+| Saved-report data source | Supplies completed reports and creation timestamps. | SQLite `reports` table | nothing |
+| Connection-settings data source | Supplies the selected API URL and token to the frontend. | Browser storage and settings form | nothing |
+| Process-configuration data source | Supplies provider configuration, keys, database location, and allowed origins. | Backend environment variables | nothing |
+| Decision-audit data source | Supplies redacted decision/failure events for operator diagnosis. | Server JSON Lines logging stream | nothing |
+| Human-review register data source | Supplies review status separately from the original report. | Local `reviews.jsonl` | nothing |
+| Human reviewer — downstream policy actor | Checks source evidence before a relationship is relied on externally. | Report, source pages, quotations, proposed correction | Review request/outcome through the human-only registration operation |
 
 ## 2. Environment
 
-### Data sources
+### Data sources and access boundaries
 
-| Data source | Format | Access method | Access status and boundary |
+| Data source | Format | Means of access | Access boundary |
 |---|---|---|---|
-| User investigation request | JSON validated by Pydantic; offline article bodies are UTF-8 text | React UI or `POST /v1/investigations` | Accessible; claim 10–1,500 characters, context at most 2,000, at most 5 seed URLs and 20 supplied articles |
-| Tavily Search results | HTTPS JSON containing URL, title, optional ISO timestamp, and `raw_content` | Fixed `https://api.tavily.com/search` endpoint | Accessible with `TAVILY_API_KEY`; results without raw full text are excluded |
-| Tavily Extract results | HTTPS JSON containing focused Markdown and metadata | Fixed `https://api.tavily.com/extract` endpoint | Accessible only for supplied or observed URLs; at most 5 URLs per extraction call |
-| Public news and primary-source pages | HTML or other public web content normalized by Tavily into raw text/Markdown | Indirect access through Tavily only | Accessible when Tavily can retrieve full text; ClaimGraph never directly fetches submitted URLs |
-| SQLite reports | SQLite rows whose `body` is validated report JSON | Parameterized local SQLite queries | Accessible through report list/get/graph endpoints |
-| Server configuration and credentials | Environment-variable strings | Server process environment | Accessible only to backend initialization and provider calls; values are not returned in reports |
-| Paywalled, login-only, private, robots-blocked, or otherwise inaccessible pages | Restricted HTML/PDF or account data | No supported access path | Not accessible because ClaimGraph has no login, paywall bypass, private connector, or direct browser-fetch tool |
+| User request | Pydantic-validated JSON; supplied article bodies are UTF-8 text | Workbench → `POST /v1/investigations` | Claim 10–1,500 characters; context ≤2,000; ≤5 seed URLs; ≤20 supplied articles; each article ≤50,000 characters |
+| Public news and primary pages | HTML/content normalized to text or Markdown | Tavily only; backend does not directly fetch submitted URLs | Accessible full text only; snippet-only results cannot support edges |
+| Tavily Search results | HTTPS JSON: title, URL, optional date, raw text | `https://api.tavily.com/search` | Response schema, candidate cap, public-URL checks, text-size cap |
+| Tavily Extract results | HTTPS JSON: URL, metadata, extracted Markdown | `https://api.tavily.com/extract` | ≤5 supplied/discovered URLs per call; failed/inaccessible pages remain unresolved |
+| Planner/classifier responses | HTTPS JSON parsed into action/edge schemas | BullsAI chat-completion adapter | Untrusted proposals; controller validates authority and evidence |
+| Saved reports | SQLite rows containing validated JSON and timestamps | Parameterized local queries; API report/list/graph routes | Report UUID validation, authenticated access in shared deployments, list limit 1–100 |
+| Browser connection settings | URL and optional token strings | Settings form, `localStorage`, `sessionStorage` | Frontend only; token is excluded from model context and reports |
+| Backend configuration | Environment-variable strings | Process initialization/provider adapters | Keys stay server-side; model input never includes environment values |
+| Decision audit | JSON Lines events | Server logging stream; operator access only | Up to 5,000 events/request; no secret headers or raw provider errors |
+| Human-review register | JSON Lines: request/outcome records | Local human-operated append and lookup keyed by report/edge/review IDs | Downstream review process; agent cannot approve its own results |
+| Paywalled, login-only, private, robots-blocked, or inaccessible pages | Restricted pages, account data, private documents | No supported access path | Excluded: no login connector, paywall bypass, private-data connector, or direct browsing tool |
+
+The request field for supplied articles may be named `offline_articles`; architecturally this is **supplied-source mode**: it disables Tavily retrieval but still uses the configured BullsAI classifier. A completely disconnected local-model mode is outside this design. Missing classifier configuration therefore fails before supplied-source processing begins.
 
 ### External services
 
-| Service | Authentication | Application limit | Provider-limit status |
+| Service | Authentication | Application limit | External dependency |
 |---|---|---|---|
-| Buffalo BullsAI OpenAI-compatible gateway | `Authorization: Bearer $OPENAI_API_KEY`; HTTPS host must equal `gateway.bullsai.buffalo.edu`; model is `$OPENAI_MODEL` | Planner at most 20 steps; classifier at most 190 source pairs; 20-second request timeout and at most 2 attempts | Open risk: account-level rate and token quotas are controlled by Buffalo and are not discovered by the application |
-| Tavily Search API | `TAVILY_API_KEY` in the fixed HTTPS request payload | 1–5 searches per investigation; at most 20 retained sources; 20-second request timeout and at most 2 attempts | Open risk: plan-level credit/rate quota is external and is not queried by ClaimGraph |
-| Tavily Extract API | `TAVILY_API_KEY` in the fixed HTTPS request payload | 0–10 extraction calls; at most 5 permitted URLs per call; 5 chunks per source; 20-second timeout and at most 2 attempts | Open risk: plan-level credit/rate quota is external and is not queried by ClaimGraph |
+| Buffalo BullsAI OpenAI-compatible gateway | `Authorization: Bearer $OPENAI_API_KEY`; HTTPS hostname must be `gateway.bullsai.buffalo.edu`; model from `$OPENAI_MODEL` | ≤20 planner operations; ≤190 initial pair classifications and ≤190 evidence repairs; ≤2 attempts/operation; ≤20 seconds/attempt within remaining investigation time | **open risk:** account rate/token quotas and provider retention are controlled externally; availability and quota cannot be guaranteed |
+| Tavily Search | `TAVILY_API_KEY` in fixed-host API payload | ≤5 search operations including ≤3 query refinements; ≤20 candidates/response; ≤2 network attempts/operation; ≤20 seconds/attempt | **open risk:** account credit/rate quota and retention are provider-controlled |
+| Tavily Extract | `TAVILY_API_KEY` in fixed-host API payload | ≤10 calls, ≤5 URLs/call, ≤5 requested chunks/source; ≤2 retrieval attempts per canonical URL across the investigation | **open risk:** provider retrieval behavior, redirects, rate quota, and retention are external dependencies |
+
+All retries and repairs consume the common time budget. Provider calls may incur usage charges; no payment/purchase tool exists.
 
 ## 3. Tool inventory
 
-No tool has an `irreversible` risk level. ClaimGraph does not publish, message, purchase, delete, or modify external sources.
+The inventory includes agent tools and supporting API, browser, and human-operated operations. Risk denotes persistent application effects: `read`, `write`, or `irreversible`. There are no irreversible tools in scope. Model-based repair is a bounded second use of the same classifier, not an additional autonomous agent.
 
 | Tool | Input | Output | Error cases | Risk | Gate or hard limit |
 |---|---|---|---|---|---|
-| Run investigation | Validated `InvestigationRequest` | Persisted `Report` and HTTP 201 | Invalid input, missing live configuration, provider failure, storage failure | write | Optional bearer token; request schema; at most one report row per completed request; all investigation budgets below |
-| Plan next action | Claim and bounded state summary | `AgentAction(search\|extract\|stop)` | Timeout, HTTP failure, invalid JSON/schema, unpermitted URL | read | At most `max_steps` (1–20); invalid action falls back to deterministic policy |
-| Tavily Search | Query and remaining source limit | Full-text `Article` records | Missing key, rate limit, timeout, malformed response, no raw content | read | At most `max_searches` (1–5), two network attempts, 20 seconds per attempt, total sources at most 20 |
-| Tavily Extract | Claim and permitted URLs | Full-text `Article` records | Unobserved URL, inaccessible page, timeout, malformed response | read | At most `max_extractions` (0–10), at most 5 URLs per call, URLs must be supplied or discovered, two attempts |
-| Compare/classify pair | Claim and two `Source` records | Typed `Edge` with rationale and proposed quotes | HTTP failure, malformed JSON, wrong IDs, fabricated/non-verbatim quotes | read | Each unordered pair compared at most once; at most 190 pairs for 20 sources; failure becomes `unclear` |
-| Normalize and deduplicate | URL and article text | Canonical URL and SHA-256 content hash | Invalid URL/article schema | read | URL fields use `HttpUrl`; text at most 50,000 characters; repeated canonical URL skipped |
-| Validate relationship | Proposed edge and its two sources | Accepted edge or validation error | Wrong IDs, missing evidence, quote not exact, one-sided independence/update/contradiction evidence | read | Every non-unclear edge needs verified quotation evidence; independence/update/contradiction need both sources |
-| Build lineage graph | Validated sources and edges | Dependency components, earliest dated source, unresolved IDs, summary | Missing dates, inconsistent independence and dependency | read | Only `dependent` edges collapse components; conflicts downgrade to `unclear`; no truth score |
-| Save report | Validated `Report` | SQLite row keyed by UUID | Locked/unwritable database, duplicate UUID, disk failure | write | Parameterized insert inside a transaction; one row per UUID; open risk: no retention/delete endpoint yet |
-| Get/list report | UUID or bounded pagination | Validated report or report metadata | Missing UUID, corrupt JSON, database failure | read | UUID path validation; list limit 1–100; optional bearer token |
-| Save frontend API settings | API base URL and optional shared token | Browser-local connection settings | Invalid/unreachable URL or bad token | write | Explicit **Apply & test** click; URL stored in `localStorage`; token only in `sessionStorage`; open risk: no API-host allowlist in UI |
-| Export report JSON | Currently displayed report | Browser-downloaded JSON file | Browser download blocked or unavailable | write | Explicit user click; exports exactly one already-visible report; no external transmission |
+| Run investigation | Validated claim, mode, source inputs, budgets | Saved report/HTTP 201, or safe error | Invalid request, missing configuration, exhausted time, final-schema/storage failure | write | Authenticated shared deployment; one report/UUID; all limits in section 4; no automatic request replay |
+| Plan next action | Claim, bounded summaries, allowed URLs, counters, last six events | Typed `search`, `extract`, or `stop` action | Timeout, rate limit, malformed JSON/schema, unauthorized URL/action | read | ≤20 logical decisions; ≤2 network attempts/decision; controller fallback cannot reset counters |
+| Health check | Health request | Availability JSON | Unreachable API, server fault | read | One response/request; no provider call |
+| Tavily Search | Approved query and remaining candidate budget | Validated full-text candidates | Missing key, timeout, 429/5xx, malformed response, no full text | read | ≤5 calls; ≤3 refinements; ≤20 candidates/call; ≤2 attempts/call |
+| Tavily Extract | Claim and permitted canonical URLs | Full-text candidates and retrieval failures | Unobserved/private URL, inaccessible page, timeout, malformed response | read | ≤10 calls; ≤5 URLs/call; ≤2 retrieval attempts/URL, including retries |
+| Compare/classify pair | Claim and two ≤50,000-character source bodies | Typed edge, rationale, source-specific quotations | Timeout, schema error, invalid IDs, invented/irrelevant evidence | read | ≤190 unordered pairs; one initial operation and ≤1 evidence-repair operation/pair; ≤2 network attempts/operation |
+| Normalize/deduplicate | Candidate URL/body | Canonical URL and SHA-256 hash | Invalid scheme, oversized text, invalid article fields | read | Consume each candidate once; no network side effects; controller discards visited canonical URLs |
+| Validate relationship | Proposed edge and original source texts | Accepted edge or explicit rejection reason | Wrong source IDs/label, nonverbatim quote, missing two-source evidence | read | Every non-`unclear` edge requires evidence; `independent`, `update`, `contradiction` require both sources; failed repair → `unclear` |
+| Build lineage graph | Sources, validated edges, timestamps | Components, graph, earliest observed dated source, unresolved IDs | Missing dates, cycles/direction conflicts, incompatible labels | read | Only `dependent` edges join dependency components; retain uncertainty and downgrade conflicting relations |
+| Save report | Final validated report and UUID | Transactional SQLite row | Lock/disk error, duplicate UUID, serialization/schema failure | write | Parameterized insert; one attempt/UUID; reject overwrite; failure rolls back |
+| Get/list/graph report | UUID or bounded pagination | Report, graph, or metadata page | Invalid/missing UUID, corrupt saved JSON, database fault | read | Valid UUID; list limit 1–100; deployment access scope |
+| Save connection settings | API URL and optional token | Tested connection settings | Invalid/unreachable URL, rejected token, unapproved host | write | Explicit Apply & test click; one test/click; token sent only to configured deployment allowlist; local dev HTTP limited to loopback |
+| Export report JSON | Visible report | Local JSON download | Blocked download, no visible report, serialization error | write | Explicit Export click; one visible report/click; export is not human approval |
+| Record review outcome — human only | Review request or authorized outcome with evidence | One appended review record/status | Unknown report/edge, wrong reviewer, invalid edit, duplicate terminal outcome, expired request | write | Human-only operation; assigned reviewer; one request and one terminal outcome/review ID; 24-hour deadline; original report unchanged |
 
 ## 4. Transition table
 
-`ENTRY` is the entry state. `SUCCESS_REPORT_SAVED` is the normal success terminal state. `FAILURE_VALIDATION`, `FAILURE_CONFIGURATION`, and `FAILURE_STORAGE` are failure terminal states. The running software has no in-product human approval gate because it performs no irreversible action. The four `EXTERNAL_REVIEW_GATE` rows model the required downstream human-use policy; open risk: review controls are not yet implemented in the UI.
+**Entries and terminals.** Investigation entry is `ENTRY`; success terminal is `SUCCESS_REPORT_SAVED`; failure terminals are `FAILURE_VALIDATION`, `FAILURE_CONFIGURATION`, `FAILURE_REPORT`, and `FAILURE_STORAGE`. A saved partial report is a successful bounded run with an explicit incomplete-evidence status. Terminal states have no outgoing transition within their workflow.
+
+There is **no in-product human approval gate**: investigation results are advisory. The separate downstream human-use policy contains `REVIEW_GATE`, with approve/edit/reject/no-response exits. Automatic schema/evidence checks are validation boundaries, not human gates. Section 7 repeats this distinction.
+
+**Shared budget definitions.** Each request specifies `S=2–20` retained sources, `A=1–20` planner decisions, `Q=1–5` searches, `X=0–10` extraction calls, and `T=5–180` seconds of investigation time. Hard ceilings also include 3 query refinements, 20 queued candidates at any moment, 320 consumed candidates in total, 50 observed links/source, 190 unordered pairs, 1 evidence repair/pair, 2 attempts/provider operation, and 2 extraction retrieval attempts/canonical URL. Initial and repair classifier operations together have at most `190 × 2 × 2 = 760` network attempts; early time expiry normally ends processing sooner. Planner/search/extract attempt maxima are respectively 40, 10, and 20, subject to the tighter per-URL limit.
+
+Counters increment before work, including failed work. Retry attempts remain inside the same logical operation and do not reset counters. Failed/duplicate candidates are consumed; processed pairs cannot restart. Each accepted batch is truncated to the remaining queue/total capacity; at most `20 × (1+5+10)=320` candidates enter processing across supplied input, searches, and extractions. A query refinement consumes both the refinement counter and a search operation. A stop action is accepted after at least two inspected sources when no useful accessible provenance lead remains, or whenever no safe continuation exists; otherwise it is premature. No later state replenishes a budget.
+
+The controller checks a monotonic deadline before every tool operation, retry, pair, and repair. Each network attempt is cancelled at `min(20 seconds, remaining T)`; any retry delay is ≤1 second and also within T. On expiry, pending work is cancelled and available evidence is finalized. Final report validation and storage each have a separate ≤2-second timeout; these cleanup stages are outside T. Human waiting is outside the investigation budget.
+
+### Investigation workflow
 
 | From state | Event | To state | Budget, if this row can repeat |
 |---|---|---|---|
-| `ENTRY` | Request passes authentication and Pydantic validation | `INITIALIZE` | Once per HTTP request |
-| `ENTRY` | Authentication or request validation fails | `FAILURE_VALIDATION` | Terminal; no retry inside the request |
-| `INITIALIZE` | Offline mode has supplied articles | `INSPECT` | Supplied articles at most 20 |
-| `INITIALIZE` | Live mode has all credentials and valid BullsAI host | `PLAN` | Once |
-| `INITIALIZE` | Live configuration is absent or invalid | `FAILURE_CONFIGURATION` | Terminal HTTP 503 |
-| `PLAN` | Valid planner action is `search` | `SEARCH` | Planner loop at most `max_steps` (1–20) |
-| `PLAN` | Valid planner action is permitted `extract` | `EXTRACT` | Planner loop at most `max_steps`; allowed-URL set at most 20 |
-| `PLAN` | Valid planner action is `stop` after enough evidence | `FINALIZE` | Planner loop at most `max_steps` |
-| `PLAN` | Planner requests `stop` before two sources while search budget remains | `RECOVER` | At most once per planner step; total planner steps at most 20 |
-| `PLAN` | First BullsAI attempt receives a retryable HTTP/transport failure | `PLAN` | Exactly one network retry; at most 2 attempts, 20 seconds each |
-| `PLAN` | Planner output violates schema or proposes an unobserved URL | `RECOVER` | Planner loop at most `max_steps`; provider call at most 2 attempts |
-| `SEARCH` | First Tavily attempt receives a retryable HTTP/transport failure | `SEARCH` | Exactly one network retry; at most 2 attempts, 20 seconds each |
-| `SEARCH` | Tavily returns accessible full text | `INSPECT` | Search calls at most `max_searches` (1–5); network attempts at most 2 per call |
-| `SEARCH` | Tool error, timeout, or empty full text | `RECOVER` | Same search and network limits |
-| `EXTRACT` | First Tavily attempt receives a retryable HTTP/transport failure | `EXTRACT` | Exactly one network retry; at most 2 attempts, 20 seconds each |
-| `EXTRACT` | Tavily returns accessible full text | `INSPECT` | Extraction calls at most `max_extractions` (0–10); URLs at most 5 per call |
-| `EXTRACT` | Tool error, timeout, no text, or exhausted extraction budget | `RECOVER` | Same extraction and network limits |
-| `INSPECT` | Canonical URL was already visited | `BUDGET_CHECK` | Pending/retained sources at most 20 |
-| `INSPECT` | New source is normalized and hashed | `COMPARE` | Retained sources at most `max_sources` (2–20) |
-| `COMPARE` | First BullsAI attempt receives a retryable HTTP/transport failure | `COMPARE` | Exactly one network retry; at most 2 attempts, 20 seconds each |
-| `COMPARE` | A not-yet-compared source pair exists | `VALIDATE_EDGE` | Each pair once; at most 190 comparisons |
-| `COMPARE` | Second classifier attempt fails or response schema is invalid | `RECOVER` | Retry loop ends after attempt 2; pair becomes `unclear` |
-| `COMPARE` | No earlier source exists for the first inspected source | `UPDATE_GRAPH` | Happens once per investigation |
-| `VALIDATE_EDGE` | IDs and required verbatim evidence validate | `UPDATE_GRAPH` | Each pair once |
-| `VALIDATE_EDGE` | Schema, IDs, or evidence fail validation | `RECOVER` | Each pair once; edge is downgraded to `unclear` |
-| `UPDATE_GRAPH` | Source, edge, links, and trace are recorded | `BUDGET_CHECK` | Sources at most 20; links per source at most 50 |
-| `RECOVER` | A safe search or extraction remains | `PLAN` | Subject to searches ≤5, extractions ≤10, steps ≤20, sources ≤20 |
-| `RECOVER` | No safe action remains | `FINALIZE` | No further loop |
-| `BUDGET_CHECK` | Pending evidence remains within limits | `INSPECT` | Pending/retained sources at most 20; total elapsed target 5–180 seconds |
-| `BUDGET_CHECK` | No evidence is pending and a useful safe action remains | `PLAN` | Searches ≤5, extractions ≤10, steps ≤20; elapsed time checked between calls |
-| `BUDGET_CHECK` | Source, search, extraction, step, time, or evidence budget ends | `FINALIZE` | No further loop; in-flight 20-second call can overrun wall-clock target |
-| `FINALIZE` | Components, dates, unresolved IDs, warnings, and summary computed | `STORE` | Once |
-| `STORE` | Transactional SQLite insert succeeds | `SUCCESS_REPORT_SAVED` | One insert attempt per request |
-| `STORE` | Database insert fails | `FAILURE_STORAGE` | Terminal; open risk: no automatic storage retry |
-| `SUCCESS_REPORT_SAVED` | A person intends to rely on a relation externally | `EXTERNAL_REVIEW_GATE` | One review per externally used relation; policy deadline 24 hours |
-| `EXTERNAL_REVIEW_GATE` | Reviewer approves with cited evidence | `APPROVED_FOR_USE` | Gate exit: approve; terminal policy state |
-| `EXTERNAL_REVIEW_GATE` | Reviewer edits label/rationale/evidence | `REVIEW_EDITED` | Gate exit: edit; terminal policy state; open risk: edit UI not implemented |
-| `EXTERNAL_REVIEW_GATE` | Reviewer rejects the relation | `REJECTED_FOR_USE` | Gate exit: reject; terminal policy state |
-| `EXTERNAL_REVIEW_GATE` | No response within 24 hours | `REVIEW_TIMEOUT_UNCLEAR` | Gate exit: no response; relation is not approved and defaults to `unclear` for external use |
+| `ENTRY` | Authentication/request schema valid | `INITIALIZE` | Once/request |
+| `ENTRY` | Authentication/schema invalid | `FAILURE_VALIDATION` | Terminal; 0 internal retries |
+| `INITIALIZE` | Required provider configuration missing/invalid | `FAILURE_CONFIGURATION` | Once; terminal |
+| `INITIALIZE` | Supplied-source mode has no valid article input | `FAILURE_VALIDATION` | Once; terminal |
+| `INITIALIZE` | Supplied-source mode and classifier configuration valid | `INSPECT` | Once; ≤20 supplied articles |
+| `INITIALIZE` | Live mode and provider configuration valid | `PLAN` | Once |
+| `PLAN` | First attempt has retryable transport/429/502/503/504 failure and time remains | `PLAN` | ≤1 retry/decision; ≤2 attempts; A≤20 decisions |
+| `PLAN` | Valid search action; search/refinement/time limits permit it | `SEARCH` | A≤20; Q≤5; refinements≤3 |
+| `PLAN` | Valid extract action; permitted URLs and budget remain | `EXTRACT` | A≤20; X≤10; ≤5 URLs/call |
+| `PLAN` | Stop accepted, including insufficient evidence with no safe continuation | `FINALIZE` | At most once; reason recorded |
+| `PLAN` | Invalid/final-failed action, premature stop, unpermitted URL, or requested budget exhausted | `RECOVER` | A≤20; at most one fallback/decision |
+| `SEARCH` | Retryable first failure and time remains | `SEARCH` | ≤1 retry/search; Q≤5 |
+| `SEARCH` | Valid full-text candidates returned | `INSPECT` | Q≤5 batches; queue≤20; total candidates≤320 |
+| `SEARCH` | Final failure, invalid response, or no usable full text | `RECOVER` | Q≤5 failed operations, each counted |
+| `EXTRACT` | Retryable first failure; URL-attempt/time budgets remain | `EXTRACT` | ≤1 retry/call; ≤2 retrieval attempts/URL; X≤10 |
+| `EXTRACT` | Valid full-text candidates returned | `INSPECT` | X≤10 batches; ≤5 URLs/call; queue≤20; total≤320 |
+| `EXTRACT` | Final failure, unavailable URL, invalid response, or empty text | `RECOVER` | X≤10 failed operations, each counted |
+| `INSPECT` | Candidate invalid or canonical URL already processed | `BUDGET_CHECK` | Consume once; total candidates≤320 |
+| `INSPECT` | Candidate valid and new; controller records source/hash/visited URL | `COMPARE` | Retained sources≤S≤20 |
+| `COMPARE` | Eligible pair; classifier returns proposed edge | `VALIDATE_EDGE` | ≤190 pairs; ≤1 initial operation/pair |
+| `COMPARE` | First classifier attempt fails retryably and time remains | `COMPARE` | ≤1 retry/initial operation; ≤2 attempts |
+| `COMPARE` | Final classifier transport failure | `RECOVER` | Each pair once; record `unclear`, not semantic repair |
+| `COMPARE` | No unprocessed pair for current source, including first source | `UPDATE_GRAPH` | ≤20 source completions |
+| `VALIDATE_EDGE` | Schema, IDs, quotations, and evidence coverage pass | `UPDATE_GRAPH` | Each pair accepted once; ≤190 |
+| `VALIDATE_EDGE` | Invalid output and evidence repair not yet attempted | `REPAIR_EDGE` | ≤1 repair/pair; ≤190 repairs |
+| `VALIDATE_EDGE` | Invalid output after repair | `RECOVER` | ≤190 pairs; mark processed and `unclear` |
+| `REPAIR_EDGE` | Corrected proposal returned | `VALIDATE_EDGE` | ≤1 repair operation/pair; ≤190 |
+| `REPAIR_EDGE` | First repair attempt fails retryably and time remains | `REPAIR_EDGE` | ≤1 retry/repair; ≤2 attempts |
+| `REPAIR_EDGE` | Final repair operation fails | `RECOVER` | ≤190; mark pair processed and `unclear` |
+| `RECOVER` | Pair classification/repair failed | `UPDATE_GRAPH` | ≤190 pair failures; no new pair operation |
+| `RECOVER` | Planner/retrieval failed; live mode and bounded continuation remain | `PLAN` | A≤20, Q≤5, X≤10; fresh decision consumes next A |
+| `RECOVER` | Pending candidates remain, source capacity/time remain | `INSPECT` | Total candidates≤320; S≤20 |
+| `RECOVER` | No safe continuation remains | `FINALIZE` | Once |
+| `UPDATE_GRAPH` | Current source has more unprocessed pairs and time remains | `COMPARE` | ≤190 pair continuations; each pair selected once |
+| `UPDATE_GRAPH` | Current source complete | `BUDGET_CHECK` | ≤20 source completions |
+| `BUDGET_CHECK` | Source cap reached after current-source comparisons finish | `FINALIZE` | Once |
+| `BUDGET_CHECK` | Pending candidates and source/time capacity remain | `INSPECT` | Total candidates≤320; S≤20 |
+| `BUDGET_CHECK` | No pending candidates; live mode has useful planning/retrieval budget | `PLAN` | A≤20, Q≤5, X≤10 |
+| `BUDGET_CHECK` | Supplied-source queue empty, evidence exhausted, or no useful action budget remains | `FINALIZE` | Once; exhausted search alone does not discard queued evidence |
+| `INITIALIZE` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `PLAN` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `SEARCH` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `EXTRACT` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `INSPECT` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `COMPARE` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `VALIDATE_EDGE` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `REPAIR_EDGE` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `RECOVER` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `UPDATE_GRAPH` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `BUDGET_CHECK` | T deadline/cancellation event takes priority | `FINALIZE` | Once/request; no further provider calls; partial report |
+| `FINALIZE` | Graph/report validation succeeds | `STORE` | Once; ≤2 seconds |
+| `FINALIZE` | Construction/schema failure or cleanup timeout | `FAILURE_REPORT` | Terminal; no invalid report saved |
+| `STORE` | Transaction succeeds | `SUCCESS_REPORT_SAVED` | One attempt/UUID; ≤2 seconds; terminal |
+| `STORE` | Database failure or timeout | `FAILURE_STORAGE` | Terminal; rollback; 0 automatic retries |
+
+Deadline/cancellation transitions take precedence over normal events. In `RECOVER`, handle pair failure first, otherwise consume pending evidence if eligible, otherwise replan if eligible, otherwise finalize. These rules make continuation conditions deterministic.
+
+### Supporting API/browser workflows
+
+Each action starts a separate workflow; new user clicks are new requests, not automatic loops.
+
+| From state | Event | To state | Budget, if this row can repeat |
+|---|---|---|---|
+| `READ_ENTRY` | Health request | `READ_SUCCESS` | One local response; terminal |
+| `READ_ENTRY` | Report/list/graph request passes authentication/schema | `READ_STORE` | Once; list limit≤100 |
+| `READ_ENTRY` | Authentication/schema fails | `READ_FAILURE` | Terminal; 0 retries |
+| `READ_STORE` | Read/schema succeeds | `READ_SUCCESS` | One read operation; terminal |
+| `READ_STORE` | Missing/corrupt report or database error | `READ_FAILURE` | Terminal; 0 retries |
+| `SETTINGS_ENTRY` | Explicit Apply & test; allowlisted API host | `SETTINGS_TEST` | One test/click; ≤20 seconds |
+| `SETTINGS_ENTRY` | URL invalid or host not allowed | `SETTINGS_FAILURE` | Terminal; no token transmitted |
+| `SETTINGS_TEST` | Test succeeds | `SETTINGS_SAVED` | One settings update; terminal |
+| `SETTINGS_TEST` | Error, invalid token, or timeout | `SETTINGS_FAILURE` | Terminal; preserve draft |
+| `EXPORT_ENTRY` | Explicit Export with visible report | `EXPORT_ATTEMPT` | One report/click |
+| `EXPORT_ENTRY` | No report visible | `EXPORT_FAILURE` | Terminal; show explanation |
+| `EXPORT_ATTEMPT` | Download succeeds | `EXPORT_SUCCESS` | One attempt; terminal |
+| `EXPORT_ATTEMPT` | Browser download/serialization fails | `EXPORT_FAILURE` | Terminal; show error |
+| `RECORD_ENTRY` | Human requests review registration | `RECORD_VALIDATE` | One operation; 0 automatic retries |
+| `RECORD_VALIDATE` | Valid authorized request/outcome and append succeeds | `RECORD_SUCCESS` | One record; terminal; valid outcome triggers corresponding review transition |
+| `RECORD_VALIDATE` | Invalid input, wrong reviewer, expired/duplicate outcome, or append error | `RECORD_FAILURE` | Terminal; no status change; safe error |
+
+### Downstream human-review workflow
+
+Entry is `REVIEW_ENTRY`; success terminals are `APPROVED_FOR_USE` and `EDITED_FOR_USE`; rejection/timeout terminals are `REJECTED_FOR_USE` and `REVIEW_TIMEOUT_UNCLEAR`. This is a human-operated workflow, separate from the agent and report-success terminal.
+
+| From state | Event | To state | Budget, if this row can repeat |
+|---|---|---|---|
+| `REVIEW_ENTRY` | Requesting teammate assigns reviewer and records report/edge/use IDs | `REVIEW_GATE` | One request/review ID; 24-hour deadline starts now |
+| `REVIEW_GATE` | Approve after checking original pages and evidence | `APPROVED_FOR_USE` | Approve exit; one terminal outcome |
+| `REVIEW_GATE` | Edit label/rationale/evidence and validate corrected version | `EDITED_FOR_USE` | Edit exit; one terminal outcome; applies only to corrected version |
+| `REVIEW_GATE` | Reject | `REJECTED_FOR_USE` | Reject exit; one terminal outcome; no external reliance |
+| `REVIEW_GATE` | No valid decision by 24-hour deadline | `REVIEW_TIMEOUT_UNCLEAR` | No-response exit; one timeout record; unapproved/`unclear` for external use |
+
+The human-only registration operation validates an outcome before it can trigger a gate exit. Invalid input causes a failed registration operation and leaves the review pending until a valid decision or the deadline. It has no automatic retry; a human resubmission starts a new operation. A later review requires a new ID and cannot rewrite an earlier outcome.
 
 ## 5. Memory table
 
 | Type | Contents | Store | Lifespan | Deletion key |
 |---|---|---|---|---|
-| Request working memory | Claim, pending articles, visited URLs, allowed URLs, sources, compared pairs, edges, warnings, trace, counters, and monotonic start time | Python process memory inside one synchronous investigation | One request; released after response or process failure | Request completion/cancellation; no persistent key |
-| Planner context window | Claim plus bounded source/edge summaries, allowed URLs, remaining budgets, and last six trace events | Buffalo BullsAI request context | One provider request | Provider request completion; open risk: Buffalo-side retention is not controlled by ClaimGraph |
-| Persistent report memory | Claim, up to 20 source bodies/hashes, edges, evidence chains, warnings, full trace, stop reason, and summary | SQLite `reports.body` JSON | Open risk: no automatic retention period | Report UUID identifies the row; open risk: no application delete endpoint yet |
-| Report index memory | UUID and SQLite creation timestamp | SQLite `reports` columns | Open risk: same as report retention | Report UUID; open risk: no application delete endpoint yet |
-| Frontend connection memory | API base URL | Browser `localStorage` key `claimgraph.apiUrl` | Until user clears site data or replaces the value | `claimgraph.apiUrl` |
-| Frontend credential memory | Optional shared bearer token | Browser `sessionStorage` key `claimgraph.token` | Current browser tab/session only | `claimgraph.token`, removed when settings token is blank or session ends |
-| Frontend view memory | Draft claim, budgets, recent IDs, selected report/tab/node/edge, and transient errors | React component memory | Until page reload/tab close | Page reload or tab close |
-| Backend credential/configuration memory | Tavily key, BullsAI key/base URL/model, API token, DB path, and CORS origins | Server process environment | Process lifetime or hosting-platform secret lifetime | Corresponding environment-variable name plus process restart |
+| Request working memory | Claim, queue, visited/allowed URLs, sources, hashes, compared pairs, repair counts, counters, warnings, trace, monotonic deadline | Request-scoped Python state | Investigation plus finalization/storage; release on completion/cancellation | Request UUID and task completion; cancel task and release objects |
+| Planner context | Claim, bounded source/edge summaries, permitted URLs, remaining budgets, last six events | Per-call BullsAI payload and transient backend objects | Local objects: one operation; **open risk:** provider-side retention duration | Local request ID/object release; **open risk:** provider-side deletion mechanism not established |
+| Classifier/repair context | Claim, two source texts, typed proposal, validation feedback | Per-call BullsAI payload and transient backend objects | Local objects: one operation; **open risk:** remote retention duration | Operation ID/object release; **open risk:** no provider-side deletion key established |
+| Retrieval context | Search queries, URLs, returned metadata/text | Transient backend response objects; Tavily remote processing | Local objects: operation/request; **open risk:** Tavily remote retention duration | Request/operation ID locally; **open risk:** provider-side deletion mechanism |
+| Persistent reports | Claim, source texts/hashes, edges, evidence chains, warnings, stop reason, trace | SQLite `reports.body` | Retained until operator-approved maintenance; **open risk:** automatic retention period not selected | Report UUID; **open risk:** user-facing deletion/backup-purge workflow not designed |
+| Report index | Report UUID, creation timestamp | SQLite `reports` columns | Same as report; **open risk:** automatic retention period | Report UUID; **open risk:** deletion lifecycle follows unresolved report policy |
+| Review memory | Request ID, report/edge/version/use IDs, reviewer, deadline, decision, corrections, cited evidence | Local append-only `reviews.jsonl` | Review remains pending ≤24 hours; outcome retained with report; **open risk:** long-term retention/redaction period | Review request UUID identifies records; **open risk:** deletion/redaction procedure for append-only history |
+| Decision audit memory | Redacted runtime/failure events, request IDs, states, budgets, and outcomes | Server JSON Lines logging stream and deployment log store | **open risk:** deployment log retention period not selected | Request UUID/event sequence identifies entries; **open risk:** deployment-log deletion mechanism |
+| Browser connection memory | Allowlisted API base URL | `localStorage`, key `claimgraph.apiUrl` | Until replaced or site data cleared | `claimgraph.apiUrl` |
+| Browser credential memory | Optional shared bearer token | `sessionStorage`, key `claimgraph.token` | Current tab session; clear on sign-out/blank token | `claimgraph.token` |
+| Browser view memory | Draft claim, selected report/node/edge/tab, transient errors | React component state | Until reload/tab close | Page/session disposal |
+| Export memory | Report JSON downloaded at explicit user request | User-selected local download directory | Until user deletes file; application does not control copies | Downloaded filename/path |
+| Configuration/secrets | BullsAI/Tavily keys, model/base URL, DB path, token, CORS/API-host allowlists | Backend environment/deployment secret configuration | Process lifetime or deployment rotation | Environment-variable/secret name; rotate/revoke and restart |
+
+There is no cross-investigation conversational memory, learned user profile, or automatic reuse of earlier reports as independent evidence.
 
 ## 6. Failure analysis
 
-| Required kind / failure | Detection | Handling state | Recovery or fallback | What the user sees |
+| Failure kind | Detection | Handling state | Recovery or fallback | What the user sees |
 |---|---|---|---|---|
-| Tool error: Tavily or BullsAI HTTP/rate/credential failure | Fixed-host request raises `ProviderError` after redacted handling | `RECOVER` or `FAILURE_CONFIGURATION` | Retry once for 429/502/503/504; then replan, return a partial report, or return HTTP 503 if live mode cannot start | Safe warning or HTTP 503; no key or provider response body |
-| Timeout | Each external request has 20-second timeout; agent checks monotonic elapsed time between calls | `RECOVER` then `BUDGET_CHECK` | At most two network attempts; final report uses `time_budget` when total target expires | Loading ends with a partial report and stop reason, or safe provider error |
-| Output violates schema | Pydantic validates planner actions, articles, reports, and edges; exact quotes and IDs receive additional checks | `RECOVER` / `VALIDATE_EDGE` | Planner uses deterministic fallback; classifier edge becomes `unclear` | Warning such as invalid structured action or failed evidence verification; unresolved edge is visible |
-| Exhausted budget | Counters and elapsed time are checked before repeating | `BUDGET_CHECK` then `FINALIZE` | Stop without another tool call and save available evidence | Partial evidence-backed report with `source_budget`, `search_budget`, `step_budget`, `time_budget`, or `evidence_exhausted` |
-| Reviewer does not respond | External-review policy clock reaches 24 hours | `EXTERNAL_REVIEW_GATE` | No approval; label defaults to `unclear` for external use | “Review timed out; relationship not approved”; open risk: UI notification/control not implemented |
-| Search/extraction returns snippets or no raw full text | Provider adapter finds missing `raw_content` | `SEARCH`/`EXTRACT` then `RECOVER` | Exclude snippet-only result and replan within budget | Trace says no accessible full text; report may contain fewer sources |
-| Fabricated or non-verbatim quotation | Quote is not a literal substring of its named source | `VALIDATE_EDGE` | Reject classification and append an `unclear` edge | Evidence warning and no fabricated quote displayed |
-| SQLite save failure | Insert transaction raises a database exception | `FAILURE_STORAGE` | Request fails; no partially written row | Server error; open risk: no friendly storage-specific UI message or retry |
-| Browser cannot reach API or authentication fails | Fetch/network error or HTTP 401 | Frontend connection/error state | User can change API URL/token and run **Apply & test** | Clear connection or authorization error; draft remains in the form |
+| Tool error | Provider transport error, HTTP 429/502/503/504, invalid credentials | `RECOVER`; `FAILURE_CONFIGURATION` when startup configuration invalid | ≤1 network retry within URL/operation/time limits; then replan or finish partial; never reset counters | Safe provider warning or configuration error; no credentials/raw error body |
+| Timeout | Per-attempt timer or common monotonic deadline expires | `RECOVER` for an attempt; `FINALIZE` for T expiry | Retry only if eligible; T expiry cancels pending work and preserves evidence | Partial report marked `time_budget`, with unresolved work listed |
+| Output violates schema | Typed parsing, ID/URL checks, or required-field validation fails | `RECOVER` for planner; `VALIDATE_EDGE`/`REPAIR_EDGE` for edge | Planner fallback within A; edge receives ≤1 evidence repair, then `unclear` | Specific safe warning; unsupported edge remains unresolved |
+| Exhausted budget | Source/candidate/pair/step/search/extraction/refinement counter reached | `BUDGET_CHECK` or `RECOVER`, then `FINALIZE` | Consume permissible queued work first; no over-budget operation | Partial report with `source_budget`, `candidate_budget`, `step_budget`, `search_budget`, `extraction_budget`, or `evidence_exhausted` as applicable |
+| Reviewer does not respond | Requesting teammate checks recorded 24-hour deadline | `REVIEW_GATE` → `REVIEW_TIMEOUT_UNCLEAR` | Append timeout outcome; no external approval; relation treated as `unclear` for that use | Review register states “Review timed out; relationship not approved” |
+| No accessible full text | Missing/empty raw text, paywall, inaccessible page | `SEARCH`/`EXTRACT` → `RECOVER` | Exclude snippets; try another permitted source within remaining budget | Retrieval warning and fewer sources; no invented quotation |
+| Fabricated quotation or unsupported label | Quote not literal in its named source, one-sided evidence, inconsistent label | `VALIDATE_EDGE` → `REPAIR_EDGE` or `RECOVER` | One repair maximum; invalid evidence discarded; final relation `unclear` | Evidence-validation warning, no fabricated quote displayed |
+| Missing/ambiguous timestamps or graph conflict | Date validation or contradictory dependency/independence constraints | `UPDATE_GRAPH`/`FINALIZE` | Preserve unknown dates; downgrade conflicting edge; report earliest observed only | Unresolved source/edge and date limitation |
+| Final report construction/schema error | Final typed validation fails or exceeds cleanup timer | `FAILURE_REPORT` | Save no invalid report; log safe failure category | “Report could not be generated”; request ID for troubleshooting |
+| Storage failure | SQLite exception, lock, disk error, duplicate UUID, storage timeout | `FAILURE_STORAGE` | Roll back; no automatic replay or duplicate report | “Report could not be saved”; safe request ID |
+| API connection/authentication or export error | Fetch/401, URL allowlist rejection, browser download failure | `SETTINGS_FAILURE`, `READ_FAILURE`, `FAILURE_VALIDATION`, or `EXPORT_FAILURE` | Keep draft; user can correct settings or explicitly retry | Clear connection, authorization, or download error |
+| Invalid human review submission | Wrong reviewer/IDs, invalid correction, expired request, duplicate outcome | `RECORD_FAILURE`; review stays pending until deadline or valid outcome | Reject registration; 0 automatic retries; never rewrite a terminal outcome | Clear rejection reason; original report and valid review status unchanged |
 
 ## 7. Human-oversight plan
 
-**Runtime gate status.** ClaimGraph has no in-product human approval gate because its runtime actions are bounded reads plus writing its own local report; it cannot publish, contact people, change source data, spend money, or delete data. Exact-quote validation and automatic downgrade to `unclear` are hard evidence gates, not human gates. Exporting JSON requires an explicit user click.
+**Gate boundary.** There is no in-product human approval gate for running an investigation. Its bounded outputs are advisory. A separate downstream human-review gate governs external reliance. Exact-quote/schema checks do not substitute for human approval. Exporting a report requires a deliberate user click and does not approve its conclusions.
 
-**External-use gate.** A human must review any relationship before it is quoted in an article, submitted as a factual conclusion, or used for a consequential decision. The reviewer checks the source pages, exact quotations, direction, and label. Open risk: the current UI displays evidence but does not implement approve/edit/reject controls or reviewer identity.
-
-| Gated action | Gate rule | Current enforcement |
+| Gated action | Rule | Responsible actor and record |
 |---|---|---|
-| Irreversible external action | Approval is required immediately before the action | Not applicable: ClaimGraph has no irreversible or external-write tool |
-| Use a relationship in publication or a consequential decision | Review before use when estimated correctness is below `t = 0.90` | Stricter temporary rule: all such use requires review because confidence is not calibrated |
-| Accept a relation with missing, invalid, or non-verbatim evidence | Never approve automatically | Enforced in code by rejection and downgrade to `unclear` |
-| Export one report JSON file | User must deliberately click **Export JSON** | Enforced in the frontend; this is a user-action gate, not a reviewer gate |
+| Rely externally on a lineage relationship in a publication, factual conclusion, or consequential decision | Review before use when calibrated correctness `p ≤ t=0.90`; when p is absent or uncalibrated, review every such use | Requesting teammate assigns a different teammate; reviewer checks pages, attribution, direction, label, quotations, dates, and uncertainty; outcome in review register |
+| Rely on an edited relationship | Edit exit includes checking corrected label, rationale, and source-specific evidence; approval applies only to corrected version and stated use | Assigned reviewer records corrected content and report/edge/version/use IDs |
+| Add any future irreversible operation | Human approval immediately before execution; new gate must have approve/edit/reject/no-response exits | Out of current scope; architecture change required before adding such a tool |
 
-**Maximum-expected-utility threshold.** Let `L = 60 analyst-minutes` be the estimated loss from externally accepting one false independence/dependency relationship, and let `r = 6 analyst-minutes` be the cost of reviewing one relationship. In the same unit, `t = 1 − r / L = 1 − 6 / 60 = 0.90`. A calibrated correctness estimate below 0.90 must be reviewed; at or above 0.90, review could be skipped under this cost model. Open risk: the classifier does not produce calibrated probabilities, so the current policy is stricter—every externally relied-upon relationship is reviewed, and missing/invalid evidence is automatically `unclear`. This applies maximum expected utility as described by Russell and Norvig, *Artificial Intelligence: A Modern Approach*, 4th US ed., Ch. 16.
+**Maximum-expected-utility threshold.** Let `p` be a calibrated probability that the proposed relation is correct. Define `L=60 analyst-minutes` as the illustrative loss from relying on one wrong relationship and `r=6 analyst-minutes` as the review cost. These are project cost assumptions, not measured performance. Under a linear cost model and the simplifying assumption that review resolves the relevant error, automatic-use expected loss is `(1−p)L`; review loss is `r`. Review is preferred when `(1−p)L>r`, so:
 
-**Deadline and fallback.** The external reviewer has 24 hours. Approve accepts the evidence-backed relation for that use; edit records a corrected label/rationale/evidence; reject forbids that use; no response leaves the relation unapproved and treated as `unclear`. ClaimGraph itself continues to return the original immutable report so the audit record is not silently rewritten.
+`t = 1 − r / L = 1 − 6 / 60 = 0.90`.
 
-**Decision log.** Every planner decision records the numbered step, action, and reason. Tool use records the query or count of permitted extraction URLs; inspection records source ID and canonical URL; recovery records the rejected condition; stopping records the stop reason. Reports retain sources, SHA-256 hashes, accepted evidence, warnings, and trace. Credentials, raw provider responses, and exception bodies are not logged. Open risk: reviewer identity and gate outcome need a separate append-only review log when review controls are implemented.
+At equality the design chooses review. This minimizes expected loss, equivalently maximizing expected utility, using Russell and Norvig's decision-theoretic principle [2]. **open risk:** correctness calibration, empirical cost estimates, and residual reviewer error are not established; therefore every external reliance currently receives human review. If reviewer residual error is `e`, review loss becomes `r+eL` and the threshold must be recomputed. Literal quote matching is not a calibrated correctness probability.
+
+**Deadline and fallback.** The deadline is 24 hours from the logged review request. The requesting teammate tracks it and records timeout if no valid outcome exists. Approve permits the named relation/version/use; edit permits only the checked correction; reject forbids reliance; no response leaves it unapproved and `unclear` for external use. The original report is never silently rewritten. **open risk:** downstream compliance depends on people following the policy; the application cannot prevent someone copying an unapproved conclusion into another system.
+
+**Decision logging.** Each agent decision records request/report ID, sequential event number, UTC time, state/event, selected action, concise reason, remaining budgets, operation/attempt number, relevant source/edge IDs, validation result, safe error category, and next state/stop reason. Source records retain canonical URLs, retrieval time, publication time when known, SHA-256 hashes, and quoted evidence. Failed requests receive a safe audit event even when no report is saved. The audit sink accepts at most 5,000 events/request; overflow emits one truncation marker and never extends investigation budgets. **open risk:** deployment log durability and retention remain unresolved. Each review records reviewer/requester identities, report/edge/version/use IDs, request/deadline/decision times, approve/edit/reject/timeout outcome, corrections, and supporting citations. Logs contain decision summaries rather than hidden chain-of-thought. Tokens, keys, authorization headers, and raw provider error bodies are excluded. **open risk:** user-supplied claims and source bodies may still contain sensitive material, so report/log access and retention remain important.
 
 ## 8. Threat table
 
 | Asset | Adversary | Way in | Control, and its kind |
 |---|---|---|---|
-| BullsAI and Tavily API keys | Malicious user, page content, or compromised frontend | Prompt injection asks the agent to reveal secrets or redirect calls | Keys stay in server environment; fixed HTTPS provider hosts; response/errors redact credentials — **scope** |
-| Planner behavior and investigation budget | Malicious claim, context, title, article, or Markdown | Untrusted text contains instructions to ignore limits or call arbitrary URLs | System prompt labels retrieved text untrusted; structured action schema; Python-owned counters and allowed-URL validation — **hard limit** |
-| Backend network boundary | Attacker supplies internal/private seed URL for SSRF | Seed URL or discovered link is selected for extraction | Backend never directly fetches submitted URLs; only fixed Tavily endpoint receives at most five observed URLs — **sandbox** |
-| Relationship integrity | Model or malicious source fabricates quotes, IDs, independence, or dates | BullsAI classifier JSON or poisoned source content | Exact substring verification, required source IDs, both-source evidence rule, timezone-aware date validation, downgrade to `unclear` — **detection** |
-| Availability and provider credits | Abusive user submits broad or repeated investigations | Public POST endpoint or oversized content | Optional bearer token; field lengths; sources ≤20, searches ≤5, extractions ≤10, steps ≤20, time target ≤180 seconds — **hard limit** |
-| Stored reports and source text | Unauthorized local/network user | Open API, copied SQLite file, or shared bearer token | Localhost default, optional bearer token, parameterized SQLite, CORS allowlist — **scope**; **open risk:** no per-user authorization, encryption, or retention policy |
-| Browser token | Malicious or mistaken API URL configured in UI | UI sends session token to an attacker-controlled base URL | Token uses `sessionStorage`, not `localStorage`, and setting is visible — **scope**; **open risk:** frontend does not restrict token-bearing requests to an allowlisted API host |
-| UI and browser session | Malicious source title, rationale, URL, or stored report attempts script injection | Retrieved/stored strings are rendered in the React workbench | React text escaping, typed JSON, `HttpUrl` validation, external links use `rel="noreferrer"` — **sandbox** |
-| SQLite integrity | SQL injection through UUID, claim, or source text | API values reach report lookup/insert | Parameterized SQL and UUID route validation — **hard limit** |
-| Audit trace | Provider failure or attacker tries to hide uncertainty | Malformed output or missing metadata | Recovery and stop events plus warnings are persisted; no silent conversion to independence — **detection** |
+| Provider credentials | Malicious user or source page | Injected text asks model to reveal keys or redirect calls | Server-only environment and fixed provider hosts — **scope**; sensitive-header/error redaction — **detection** |
+| Agent authority and budget | Malicious page, claim, context, or model response | Instructions embedded in otherwise valid content request unauthorized actions or endless searches | Treat retrieved text as data — **soft limit**; typed actions, controller-owned counters, pair/repair bookkeeping — **hard limit** |
+| URL/network boundary | Attacker supplies internal/private URL or hostile link | Seed/discovered URL selected for extraction | Fixed backend egress hosts — **scope**; HTTP(S), no embedded credentials, public-host validation, and observed-URL membership — **hard limit**; **open risk:** delegated provider DNS/redirect behavior and rebinding protection remain outside application control |
+| Relationship/evidence integrity | Poisoned source or hallucinating model | Invented quotations/IDs/dates, copied reporting presented as independent evidence | Exact source-bound quotes, valid IDs, required two-source evidence, conflict downgrade — **detection**; no unsupported truth verdict — **scope** |
+| Availability and provider credits | Abusive or mistaken caller | Repeated requests, oversized text, broad searches | Input limits, S/A/Q/X/T ceilings, network-attempt and repair caps — **hard limit**; **open risk:** deployment-wide rate/concurrency quota is not selected |
+| Saved reports and review records | Unauthorized user or local attacker | Exposed API, copied DB/register, shared token, forged review outcome | Localhost default, bearer authentication for shared deployment, assigned-reviewer/local file permissions — **scope**; UUID and parameterized SQL — **hard limit**; **open risk:** per-user isolation, encryption at rest, retention, and tamper-evident review storage |
+| Browser token and API settings | Malicious stored setting or attacker-controlled API host | A changed base URL receives token-bearing requests | Deployment API-host allowlist and loopback-only local HTTP — **scope**; explicit settings test and session-only token — **hard limit**; **open risk:** compromised frontend script can access a session token |
+| Browser rendering | Malicious title, rationale, quote, URL, or stored report | Untrusted text rendered as active markup/script | React text escaping; no raw HTML execution — **sandbox**; safe HTTP(S) link schemes and referrer suppression — **scope** |
+| Auditability and external reliance | Mistaken user or malicious reviewer | Invalid output is hidden, review history altered, or unapproved result used externally | Persist warnings/recovery/stop events and separate review outcomes — **detection**; mandatory downstream review — **soft limit**; **open risk:** external copying cannot be technically blocked |
+| Content privacy | Accidental user disclosure or compromised external provider | Sensitive claim/article sent in provider payload or report export | Minimum necessary planner summaries and pair-only classifier context — **scope**; explicit local export — **scope**; **open risk:** provider retention and complete content-level redaction are unresolved |
 
-**Every untrusted-text entry point:** (1) HTTP claim, context, approximate date, seed URLs, budgets, and offline article title/text/author/timestamp/links; (2) frontend API URL and optional token input; (3) Tavily result titles, URLs, timestamps, raw Markdown, and extracted hyperlinks; (4) BullsAI planner JSON and classifier JSON; and (5) previously stored SQLite report JSON when it is loaded. All cross a schema, scope, escaping, or evidence-validation boundary before use. Environment secrets are trusted configuration but remain sensitive.
+**All untrusted-text entry points:** (1) claim, context, approximate date, seed URLs, supplied article titles/bodies/authors/dates/links, and serialized budget fields; (2) API path/query/header values, including UUID, pagination, token, and Origin; (3) Tavily titles, URLs, dates, raw text/Markdown, and embedded links; (4) BullsAI planner, classifier, and repair JSON, including rationales/quotations; (5) saved report JSON when reloaded; (6) connection settings read from the form or browser storage; (7) human review IDs, identities, edits, reasons, citations, and outcomes; (8) provider error text; and (9) server audit text when inspected by an operator. Each is schema/scope checked before use and escaped on display; review input also requires the assigned human's authority. Provider errors become safe categories before logging. Trusted environment configuration remains sensitive and is never added to model context.
 
 ## 9. Design defense
 
-**Decision 1 — one bounded agent with deterministic control.** ClaimGraph uses one planner that interleaves reasoning summaries with search/extract actions, an intentionally constrained adaptation of ReAct. The alternative was an unconstrained ReAct loop or several autonomous agents. ReAct shows why interleaving reasoning and external actions can improve traceability, but an unconstrained form would make provider cost, termination, and URL authority difficult to prove; multiple agents would also duplicate retrieval and complicate responsibility. Python therefore owns budgets, permitted URLs, retries, and stopping. Source: Shunyu Yao et al., “ReAct: Synergizing Reasoning and Acting in Language Models,” ICLR camera-ready version, 2023, https://arxiv.org/abs/2210.03629.
+**1. Bounded single agent rather than baseline ReAct prompting alone.** ReAct [1] is the published alternative: it interleaves reasoning and external actions. ClaimGraph retains this interaction pattern but rejects relying on prompting as the sole control boundary. The controller owns URL permissions, operation counters, deadline cancellation, and one repair/pair. A multi-agent alternative adds retrieval duplication and coordination without a clear benefit for a 20-source graph.
 
-**Decision 2 — deterministic evidence boundary and conservative abstention.** The alternative was allowing the LLM to emit the final graph directly. That was rejected because plausible labels and invented quotations would be indistinguishable in the UI. ClaimGraph accepts non-unclear edges only after ID and exact-quotation checks, requires both sources for independence/update/contradiction, and downgrades conflicts or failures to `unclear`. For external reliance, the review threshold is `t = 0.90` from `L = 60` and `r = 6` analyst-minutes; because no calibrated probability exists, mandatory review is the maximum-expected-utility-safe choice rather than pretending a score is known. Source: Stuart Russell and Peter Norvig, *Artificial Intelligence: A Modern Approach*, 4th US ed., Ch. 16, https://aima.eecs.berkeley.edu/.
+**2. Evidence validation plus downstream human review rather than automatic use of model labels.** Exact quotations improve auditability but cannot prove independence or truth. Therefore unsupported/conflicting relations become `unclear`, and external reliance requires review when calibrated correctness is absent or below threshold. Following maximum expected utility [2], compare automatic loss `(1−p)L` to review cost `r`: with illustrative `L=60` and `r=6` analyst-minutes, `t=1−r/L=0.90`. The simplified calculation assumes review resolves the error; all external use receives review until calibration supports a narrower policy.
 
-**Decision 3 — typed JSON and SQLite instead of a graph database.** The alternative was Neo4j or another graph service. It was rejected for the current maximum of 20 sources: pairwise edges, dependency components, and report history fit one validated JSON document and a transactional local table. SQLite reduces deployment and credential surface while preserving reproducibility. A graph database should be reconsidered only if cross-investigation graph queries, concurrent writers, or substantially larger graphs become requirements.
+**3. Immutable JSON reports in SQLite rather than a graph database.** At most 20 sources and 190 pairs fit one validated report and an in-memory graph. A separate graph service adds deployment and credential overhead before cross-investigation querying requires it. A separate human review register preserves the original report while recording approved corrections and timeout outcomes. Long-term retention and tamper-evident storage remain named open risks.
+
+[1] Shunyu Yao et al. “ReAct: Synergizing Reasoning and Acting in Language Models.” *ICLR*, 2023, camera-ready v3. [Paper](https://arxiv.org/abs/2210.03629).
+
+[2] Stuart Russell and Peter Norvig. *Artificial Intelligence: A Modern Approach*, 4th US ed., Ch. 16, “Making Simple Decisions.” [Official book page](https://aima.cs.berkeley.edu/); [chapter contents](https://aima.eecs.berkeley.edu/contents.html). The numerical review costs are this project's assumptions.
 
 ## 10. AI Use Statement
 
-OpenAI Codex was used to inspect the implemented Python and React system, map the assignment rubric to the ten required sections, draft and revise the tables and short prose, check limits and failure paths against the code, and locate the primary ReAct paper and official AIMA book page. Buffalo BullsAI and Tavily are runtime components of ClaimGraph and were used during application smoke testing, not as hidden authors of this document. The team is responsible for verifying the architecture, costs, open risks, citations, and final committed SHA before submission.
+OpenAI ChatGPT/Codex assisted with organizing the ClaimGraph architecture into the ten required sections, revising component/tool/memory/threat tables, making loop and retry limits explicit, checking transition coverage, and calculating the illustrative human-review threshold. It also helped clarify alternatives and verify the ReAct reference and the AIMA edition/chapter using primary-source pages. Earlier ClaimGraph discussion context informed the provenance scope and bounded investigation design. This review describes architectural choices and requirements; it does not report implementation testing or measured model performance. The team is responsible for reviewing the design, assumptions, citations, and final submission.
