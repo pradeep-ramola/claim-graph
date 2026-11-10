@@ -29,6 +29,11 @@ export interface Edge {
 export interface TraceEvent {
   action: string;
   detail: string;
+  sequence: number;
+  timestamp: string;
+  state: string;
+  next_state: string;
+  remaining_budgets: Record<string, number>;
 }
 
 export interface Report {

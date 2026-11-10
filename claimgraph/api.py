@@ -5,11 +5,19 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
 
 from .engine import investigate
 from .models import InvestigationRequest, Report
 from .providers import LiveProvider, ProviderError
 from .storage import Store
+from .workflow import workflow_graph
+
+
+# A repository-local .env is a development convenience only. Environment values
+# supplied by the shell or deployment keep precedence and provider keys never go
+# to the browser.
+load_dotenv(override=False)
 
 
 @asynccontextmanager
@@ -43,6 +51,11 @@ def authorize(authorization: str | None = Header(default=None)):
 def health():
     return {"status": "ok", "live_configured": all(os.environ.get(k) for k in
             ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "TAVILY_API_KEY"))}
+
+
+@app.get("/v1/workflow")
+def workflow():
+    return workflow_graph()
 
 
 @app.post("/v1/investigations", response_model=Report, status_code=201, dependencies=[Depends(authorize)])

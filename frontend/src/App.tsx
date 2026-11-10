@@ -352,7 +352,11 @@ export function App() {
               {activeTab === "trace" && (
                 <ol className="trace-list">
                   {report.trace.map((event, index) => (
-                    <li key={`${event.action}-${index}`}><span>{index + 1}</span><div><b>{event.action.replaceAll("_", " ")}</b><p>{event.detail}</p></div></li>
+                    <li key={`${event.action}-${index}`}><span>{event.sequence || index + 1}</span><div>
+                      <b>{event.action.replaceAll("_", " ")}</b>
+                      {event.state && <small>{event.state} → {event.next_state} · {new Date(event.timestamp).toLocaleTimeString()}</small>}
+                      <p>{event.detail}</p>
+                    </div></li>
                   ))}
                 </ol>
               )}

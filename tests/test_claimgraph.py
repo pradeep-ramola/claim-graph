@@ -8,6 +8,7 @@ from claimgraph.api import app
 from claimgraph.engine import investigate
 from claimgraph.models import AgentAction, Edge, Evidence, InvestigationRequest, Relation
 from claimgraph.providers import ProviderError
+from claimgraph.workflow import WORKFLOW_GRAPH, WorkflowState, workflow_graph
 
 
 def fixture_request(**overrides):
@@ -22,6 +23,9 @@ def test_repeated_report_does_not_inflate_independence():
     assert "s3" in result.unresolved_sources
     assert not any(edge.relation == Relation.independent for edge in result.edges)
     assert result.earliest_available == "s1"
+    assert any(event.action == "compare" for event in result.trace)
+    assert all(event.sequence == index for index, event in enumerate(result.trace, start=1))
+    assert all(event.timestamp.tzinfo is not None for event in result.trace)
 
 
 def test_duplicate_urls_and_source_budget():
@@ -90,8 +94,24 @@ def test_api_persists_and_protects_reports(tmp_path, monkeypatch):
         })
         assert preflight.status_code == 200
         assert preflight.headers["access-control-allow-origin"] == "http://localhost:5173"
+        workflow = client.get("/v1/workflow").json()
+        assert workflow["entry"] == "ENTRY"
+        assert workflow["success_terminal"] == "SUCCESS_REPORT_SAVED"
     with TestClient(app) as client:
         assert client.get(f"/v1/investigations/{identifier}", headers=headers).status_code == 200
+
+
+def test_workflow_graph_is_defined_in_code_with_bounded_loops():
+    graph = workflow_graph()
+    assert len(WORKFLOW_GRAPH) >= 20
+    assert WorkflowState.ENTRY.value in graph["states"]
+    assert WorkflowState.SUCCESS_REPORT_SAVED.value in graph["states"]
+    assert graph["failure_terminals"]
+    assert all(transition["repeat_limit"] for transition in graph["transitions"])
+    assert any(
+        transition["source"] == "PLAN" and transition["target"] == "SEARCH"
+        for transition in graph["transitions"]
+    )
 
 
 def test_live_without_configuration_returns_clear_error(tmp_path, monkeypatch):
@@ -204,6 +224,8 @@ def test_agent_planner_chooses_search_query():
             self.queries = []
 
         def plan(self, claim, state):
+            # The real BullsAI boundary JSON-serializes this complete state.
+            json.dumps(state)
             return AgentAction(action="search", query='"Company X" original layoff announcement',
                                reason="Find the earliest primary statement.")
 

@@ -310,6 +310,7 @@ input::placeholder, textarea::placeholder { color: #8a908d; }
 .trace-list li > div { padding: 7px 13px 10px; border-radius: var(--radius-sm); }
 .trace-list li:hover > div { background: rgba(251, 250, 246, 0.7); }
 .trace-list b { color: var(--copper); font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; }
+.trace-list small { display: block; margin-top: 3px; color: var(--ink-muted); font: 500 9px "Cascadia Code", monospace; }
 .trace-list p { margin: 4px 0 0; color: var(--ink-secondary); font-size: 12px; line-height: 1.5; }
 
 @media (max-width: 1100px) {

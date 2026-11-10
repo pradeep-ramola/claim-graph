@@ -1,0 +1,10 @@
+{
+  "claim": "OpenAI announced GPT-5 on August 7, 2025.",
+  "mode": "live",
+  "seed_urls": [],
+  "max_sources": 3,
+  "max_searches": 2,
+  "max_extractions": 1,
+  "max_steps": 5,
+  "max_seconds": 120
+}

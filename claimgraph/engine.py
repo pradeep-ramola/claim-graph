@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .models import AgentAction, Edge, Event, Evidence, InvestigationRequest, Relation, Report, Source
 from .providers import Provider, ProviderError
+from .workflow import WorkflowState
 
 
 def canonical(url) -> str:
@@ -65,6 +66,7 @@ def dependency_components(sources: list[Source], edges: list[Edge]) -> list[list
 
 def investigate(request: InvestigationRequest, provider: Provider | None = None) -> Report:
     start = time.monotonic()
+    report_id = str(uuid4())
     sources: list[Source] = []
     edges: list[Edge] = []
     trace: list[Event] = []
@@ -80,8 +82,22 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
     initial_query = " ".join(filter(None, [request.claim, request.context,
                                             str(request.approximate_date) if request.approximate_date else ""]))[:400]
 
-    def event(action, detail):
-        trace.append(Event(action=action, detail=detail))
+    def event(action, detail, state="", next_state=""):
+        """Append a safe, bounded decision event without provider secrets or bodies."""
+        trace.append(Event(
+            action=action,
+            detail=detail,
+            sequence=len(trace) + 1,
+            state=state.value if isinstance(state, WorkflowState) else state,
+            next_state=next_state.value if isinstance(next_state, WorkflowState) else next_state,
+            remaining_budgets={
+                "sources": max(0, request.max_sources - len(sources)),
+                "searches": max(0, request.max_searches - searches),
+                "extractions": max(0, request.max_extractions - extractions),
+                "steps": max(0, request.max_steps - steps),
+                "seconds": max(0, int(request.max_seconds - (time.monotonic() - start))),
+            },
+        ))
 
     def allowed_urls():
         candidates = [str(url) for url in request.seed_urls]
@@ -116,7 +132,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
                 "extractions": request.max_extractions - extractions,
                 "steps": request.max_steps - steps,
             },
-            "recent_trace": [item.model_dump() for item in trace[-6:]],
+            "recent_trace": [item.model_dump(mode="json") for item in trace[-6:]],
             "context": request.context,
             "approximate_date": str(request.approximate_date) if request.approximate_date else None,
         }
@@ -126,7 +142,8 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
             action = provider.plan(request.claim, state)
         except ProviderError as error:
             warnings.append(str(error))
-            event("recover", "Planner failed; used the conservative retrieval policy.")
+            event("recover", "Planner failed; used the conservative retrieval policy.",
+                  WorkflowState.PLAN, WorkflowState.RECOVER)
             return fallback_action("Planner failed; continue with the safest useful retrieval action.")
 
         if action.action == "extract":
@@ -134,12 +151,15 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
             selected = [permitted[canonical(url)] for url in action.urls if canonical(url) in permitted]
             if not selected:
                 warnings.append("Planner proposed unobserved extraction URLs; action was rejected.")
-                event("recover", "Rejected planner URLs outside supplied or discovered evidence.")
+                event("recover", "Rejected planner URLs outside supplied or discovered evidence.",
+                      WorkflowState.PLAN, WorkflowState.RECOVER)
                 return fallback_action("Planner extraction targets were not permitted.")
             action.urls = selected[:5]
         return action
 
-    event("plan", "Inspect supplied evidence, then let the bounded planner choose search, extraction, or stop actions.")
+    event("plan", "Inspect supplied evidence, then let the bounded planner choose search, extraction, or stop actions.",
+          WorkflowState.INITIALIZE,
+          WorkflowState.PLAN if request.mode == "live" and not pending else WorkflowState.INSPECT)
     if request.mode == "live" and provider is None:
         raise ProviderError("Live provider is required")
 
@@ -160,11 +180,18 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
 
             action = plan_action()
             steps += 1
-            event("plan_action", f"Step {steps}: {action.action} — {action.reason}")
+            planned_state = {
+                "search": WorkflowState.SEARCH,
+                "extract": WorkflowState.EXTRACT,
+                "stop": WorkflowState.FINALIZE,
+            }[action.action]
+            event("plan_action", f"Step {steps}: {action.action} — {action.reason}",
+                  WorkflowState.PLAN, planned_state)
 
             if action.action == "stop":
                 if len(sources) < 2 and searches < request.max_searches:
-                    event("recover", "Planner attempted to stop before two sources; required one bounded search.")
+                    event("recover", "Planner attempted to stop before two sources; required one bounded search.",
+                          WorkflowState.PLAN, WorkflowState.RECOVER)
                     action = fallback_action("Collect enough evidence for at least one source comparison.")
                 else:
                     stop = "provider_error" if not sources and provider_failures else "agent_stop"
@@ -178,49 +205,56 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
                         break
                 if action.action == "search":
                     searches += 1
-                    event("search", f"Search {searches}: {action.query}")
+                    event("search", f"Search {searches}: {action.query}",
+                          WorkflowState.PLAN, WorkflowState.SEARCH)
                     try:
                         pending = provider.search(action.query, request.max_sources - len(sources))
                     except ProviderError as error:
                         provider_failures += 1
                         warnings.append(str(error))
-                        event("recover", "Search failed; returned control to the planner.")
+                        event("recover", "Search failed; returned control to the planner.",
+                              WorkflowState.SEARCH, WorkflowState.RECOVER)
                         if searches >= request.max_searches and extractions >= request.max_extractions:
                             stop = "provider_error"
                             break
                         continue
                     if not pending:
-                        event("observe", "Search returned no accessible full text; snippets were excluded.")
+                        event("observe", "Search returned no accessible full text; snippets were excluded.",
+                              WorkflowState.SEARCH, WorkflowState.RECOVER)
                     continue
 
             if action.action == "extract":
                 if extractions >= request.max_extractions or not hasattr(provider, "extract"):
-                    event("recover", "Extraction was unavailable or its budget was exhausted.")
+                    event("recover", "Extraction was unavailable or its budget was exhausted.",
+                          WorkflowState.PLAN, WorkflowState.RECOVER)
                     continue
                 extractions += 1
                 urls = [str(url) for url in action.urls]
-                event("extract", f"Extraction {extractions}: {len(urls)} supplied or discovered URL(s).")
+                event("extract", f"Extraction {extractions}: {len(urls)} supplied or discovered URL(s).",
+                      WorkflowState.PLAN, WorkflowState.EXTRACT)
                 try:
                     pending = provider.extract(urls, request.claim)
                 except ProviderError as error:
                     provider_failures += 1
                     warnings.append(str(error))
-                    event("recover", "Extraction failed; returned control to the planner.")
+                    event("recover", "Extraction failed; returned control to the planner.",
+                          WorkflowState.EXTRACT, WorkflowState.RECOVER)
                     continue
                 if not pending:
-                    event("observe", "No accessible full text was extracted from the selected URLs.")
+                    event("observe", "No accessible full text was extracted from the selected URLs.",
+                          WorkflowState.EXTRACT, WorkflowState.RECOVER)
                 continue
 
         article = pending.pop(0)
         url = canonical(article.url)
         if url in visited:
-            event("deduplicate", url)
+            event("deduplicate", url, WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
             continue
         visited.add(url)
         source = Source(**article.model_dump(), id=f"s{len(sources)+1}",
                         content_hash=hashlib.sha256(article.text.encode()).hexdigest())
         sources.append(source)
-        event("inspect", f"{source.id}: {url}")
+        event("inspect", f"{source.id}: {url}", WorkflowState.INSPECT, WorkflowState.COMPARE)
 
         for other in sources[:-1]:
             if time.monotonic() - start >= request.max_seconds:
@@ -233,19 +267,25 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
             if pair in compared:
                 continue
             compared.add(pair)
+            event("compare", f"Classify relationship {a.id} → {b.id}.",
+                  WorkflowState.COMPARE, WorkflowState.VALIDATE_EDGE)
             try:
                 edge = (provider.classify(request.claim, a, b) if request.mode == "live"
                         else conservative_relation(a, b))
                 edges.append(validate_edge(edge, a, b))
+                event("validate_edge", f"Accepted {a.id} → {b.id} as {edge.relation.value}.",
+                      WorkflowState.VALIDATE_EDGE, WorkflowState.UPDATE_GRAPH)
             except ProviderError as error:
                 warnings.append(str(error))
                 edges.append(Edge(source=a.id, target=b.id, relation=Relation.unclear,
                                   rationale="Tool failure or unverifiable evidence; abstained."))
-                event("recover", "Rejected invalid classification; preserved uncertainty.")
+                event("recover", "Rejected invalid classification; preserved uncertainty.",
+                      WorkflowState.VALIDATE_EDGE, WorkflowState.RECOVER)
 
         discovered = [str(link) for link in source.links if canonical(link) not in visited]
         if discovered:
-            event("observe", f"Found {len(discovered)} unvisited citation URL(s) for planner consideration.")
+            event("observe", f"Found {len(discovered)} unvisited citation URL(s) for planner consideration.",
+                  WorkflowState.UPDATE_GRAPH, WorkflowState.BUDGET_CHECK)
         if len(sources) >= 2 and edges and all(edge.relation == Relation.dependent for edge in edges):
             if not pending and not allowed_urls():
                 stop = "lineage_resolved_within_observed_sources"
@@ -269,8 +309,8 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None)
     warnings.append("Earliest available means earliest dated source in this retrieval scope, not the original source globally.")
     if request.mode == "offline":
         warnings.append("Offline baseline detects explicit URL attribution only; semantic independence, updates and contradictions require live classification or human review.")
-    event("stop", stop)
-    return Report(id=str(uuid4()), claim=request.claim, mode=request.mode, sources=sources, edges=edges,
+    event("stop", stop, WorkflowState.FINALIZE, WorkflowState.STORE)
+    return Report(id=report_id, claim=request.claim, mode=request.mode, sources=sources, edges=edges,
                   evidence_chains=groups, earliest_available=earliest, unresolved_sources=unresolved,
                   warnings=list(dict.fromkeys(warnings)), trace=trace, stop_reason=stop,
                   summary=f"Inspected {len(sources)} sources; {len(groups)} provenance groups remain after verified dependency collapse. "

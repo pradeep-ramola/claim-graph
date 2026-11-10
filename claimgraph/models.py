@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Literal
 
@@ -71,6 +71,11 @@ class Edge(BaseModel):
 class Event(BaseModel):
     action: str
     detail: str
+    sequence: int = Field(default=0, ge=0)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    state: str = ""
+    next_state: str = ""
+    remaining_budgets: dict[str, int] = Field(default_factory=dict)
 
 
 class AgentAction(BaseModel):
