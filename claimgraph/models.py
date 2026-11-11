@@ -13,6 +13,26 @@ class Relation(str, Enum):
     unclear = "unclear"
 
 
+class SourceKind(str, Enum):
+    primary = "primary"
+    reporting = "reporting"
+    reference = "reference"
+    other = "other"
+
+
+class FindingStatus(str, Enum):
+    lineage_identified = "lineage_identified"
+    conflicting_reporting = "conflicting_reporting"
+    inconclusive = "inconclusive"
+    insufficient_evidence = "insufficient_evidence"
+
+
+class AnswerStatus(str, Enum):
+    reported = "reported"
+    disputed = "disputed"
+    inconclusive = "inconclusive"
+
+
 class Article(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: HttpUrl
@@ -53,11 +73,39 @@ class InvestigationRequest(BaseModel):
 class Source(Article):
     id: str
     content_hash: str
+    source_kind: SourceKind = SourceKind.other
+    relevance_score: float = Field(default=1.0, ge=0, le=1)
+    matched_claim_terms: list[str] = Field(default_factory=list)
+
+
+class DiscardedSource(BaseModel):
+    url: HttpUrl
+    title: str
+    reason: str
+
+
+class Finding(BaseModel):
+    status: FindingStatus = FindingStatus.insufficient_evidence
+    headline: str = "Insufficient evidence"
+    explanation: str = "The investigation did not retain enough relevant evidence to establish source lineage."
+    verified_relationships: int = 0
+    unresolved_relationships: int = 0
+    primary_sources: int = 0
+    sensitive_claim: bool = False
 
 
 class Evidence(BaseModel):
     source_id: str
     quote: str = Field(min_length=1, max_length=2000)
+
+
+class ClaimAnswer(BaseModel):
+    """A claim-facing summary grounded in exact retained-source text."""
+
+    status: AnswerStatus = AnswerStatus.inconclusive
+    headline: str = "No evidence-backed answer available"
+    explanation: str = "The retained evidence did not directly state enough of the claim to summarize it safely."
+    evidence: list[Evidence] = Field(default_factory=list)
 
 
 class Edge(BaseModel):
@@ -66,6 +114,18 @@ class Edge(BaseModel):
     relation: Relation
     rationale: str
     evidence: list[Evidence] = Field(default_factory=list)
+
+
+class Lineage(BaseModel):
+    """A deterministic, human-readable dependency family in the final graph."""
+
+    id: str
+    name: str = Field(min_length=1, max_length=100)
+    source_ids: list[str] = Field(min_length=1)
+    origin_source_id: str | None = None
+    description: str = Field(min_length=1, max_length=500)
+    verified_relationships: int = Field(default=0, ge=0)
+    unresolved_relationships: int = Field(default=0, ge=0)
 
 
 class Event(BaseModel):
@@ -104,9 +164,13 @@ class Report(BaseModel):
     sources: list[Source]
     edges: list[Edge]
     evidence_chains: list[list[str]]
+    lineages: list[Lineage] = Field(default_factory=list)
     earliest_available: str | None
     unresolved_sources: list[str]
     warnings: list[str]
     trace: list[Event]
     stop_reason: str
     summary: str
+    answer: ClaimAnswer = Field(default_factory=ClaimAnswer)
+    finding: Finding = Field(default_factory=Finding)
+    discarded_sources: list[DiscardedSource] = Field(default_factory=list)

@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -25,5 +26,15 @@ class Store:
 
     def list(self, limit: int, offset: int):
         with self.connect() as db:
-            rows = db.execute("SELECT id, created_at FROM reports ORDER BY created_at DESC, id LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-        return [{"id": row[0], "created_at": row[1]} for row in rows]
+            rows = db.execute(
+                "SELECT id, created_at, body FROM reports ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        items = []
+        for identifier, created_at, body in rows:
+            try:
+                claim = json.loads(body).get("claim") or "Untitled investigation"
+            except (json.JSONDecodeError, TypeError, AttributeError):
+                claim = "Untitled investigation"
+            items.append({"id": identifier, "claim": claim, "created_at": created_at})
+        return items

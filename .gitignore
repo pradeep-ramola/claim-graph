@@ -2,6 +2,7 @@
 .env
 __pycache__/
 .pytest_cache/
+.pytest-runtime-*/
 *.egg-info/
 data/*.sqlite3*
 frontend/node_modules/

@@ -18,6 +18,7 @@ class WorkflowState(StrEnum):
     INSPECT = "INSPECT"
     COMPARE = "COMPARE"
     VALIDATE_EDGE = "VALIDATE_EDGE"
+    REPAIR_EDGE = "REPAIR_EDGE"
     RECOVER = "RECOVER"
     UPDATE_GRAPH = "UPDATE_GRAPH"
     BUDGET_CHECK = "BUDGET_CHECK"
@@ -60,7 +61,9 @@ WORKFLOW_GRAPH: tuple[Transition, ...] = (
     Transition(WorkflowState.COMPARE, "edge proposed", WorkflowState.VALIDATE_EDGE, "190 unordered pairs"),
     Transition(WorkflowState.COMPARE, "tool failure", WorkflowState.RECOVER, "one result per pair"),
     Transition(WorkflowState.VALIDATE_EDGE, "valid evidence", WorkflowState.UPDATE_GRAPH, "one result per pair"),
-    Transition(WorkflowState.VALIDATE_EDGE, "invalid evidence", WorkflowState.RECOVER, "one result per pair"),
+    Transition(WorkflowState.VALIDATE_EDGE, "invalid evidence", WorkflowState.REPAIR_EDGE, "one repair per pair"),
+    Transition(WorkflowState.REPAIR_EDGE, "corrected evidence", WorkflowState.VALIDATE_EDGE, "one repair per pair"),
+    Transition(WorkflowState.REPAIR_EDGE, "repair failed", WorkflowState.RECOVER, "one repair per pair"),
     Transition(WorkflowState.RECOVER, "safe continuation", WorkflowState.PLAN, "max_steps"),
     Transition(WorkflowState.RECOVER, "pair abstention", WorkflowState.UPDATE_GRAPH, "190 unordered pairs"),
     Transition(WorkflowState.UPDATE_GRAPH, "source complete", WorkflowState.BUDGET_CHECK, "max_sources"),

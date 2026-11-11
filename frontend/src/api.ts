@@ -1,4 +1,4 @@
-import type { ApiSettings, InvestigationInput, Report, ReportListItem } from "./types";
+import type { ApiSettings, InvestigationInput, InvestigationJob, Report, ReportListItem } from "./types";
 
 const DEFAULT_BASE_URL = import.meta.env.VITE_CLAIMGRAPH_API_URL || "http://127.0.0.1:8000";
 const DEFAULT_TOKEN = import.meta.env.VITE_CLAIMGRAPH_TOKEN || "";
@@ -52,6 +52,10 @@ export const claimGraphApi = {
   health: (settings: ApiSettings) => request<{ status: string; live_configured: boolean }>(settings, "/health"),
   investigate: (settings: ApiSettings, input: InvestigationInput) =>
     request<Report>(settings, "/v1/investigations", { method: "POST", body: JSON.stringify(input) }),
+  startInvestigation: (settings: ApiSettings, input: InvestigationInput) =>
+    request<InvestigationJob>(settings, "/v1/investigation-jobs", { method: "POST", body: JSON.stringify(input) }),
+  investigationJob: (settings: ApiSettings, id: string) =>
+    request<InvestigationJob>(settings, `/v1/investigation-jobs/${id}`),
   report: (settings: ApiSettings, id: string) => request<Report>(settings, `/v1/investigations/${id}`),
   reports: (settings: ApiSettings) =>
     request<{ items: ReportListItem[] }>(settings, "/v1/investigations?limit=12&offset=0"),
