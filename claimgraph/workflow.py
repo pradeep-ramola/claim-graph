@@ -59,6 +59,7 @@ WORKFLOW_GRAPH: tuple[Transition, ...] = (
     Transition(WorkflowState.INSPECT, "new valid source", WorkflowState.COMPARE, "max_sources"),
     Transition(WorkflowState.INSPECT, "duplicate source", WorkflowState.BUDGET_CHECK, "candidate consumed once"),
     Transition(WorkflowState.COMPARE, "edge proposed", WorkflowState.VALIDATE_EDGE, "190 unordered pairs"),
+    Transition(WorkflowState.COMPARE, "text evidence decides the pair", WorkflowState.UPDATE_GRAPH, "one result per pair"),
     Transition(WorkflowState.COMPARE, "tool failure", WorkflowState.RECOVER, "one result per pair"),
     Transition(WorkflowState.VALIDATE_EDGE, "valid evidence", WorkflowState.UPDATE_GRAPH, "one result per pair"),
     Transition(WorkflowState.VALIDATE_EDGE, "invalid evidence", WorkflowState.REPAIR_EDGE, "one repair per pair"),

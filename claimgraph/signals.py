@@ -18,7 +18,7 @@ from .models import (
 )
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
 
 # Display name, then aliases. Short upper-case aliases are matched case-sensitively.
 OUTLETS: dict[str, tuple[str, set[str]]] = {
@@ -166,10 +166,60 @@ def _prose_line(line: str) -> bool:
     return len(re.findall(r"[A-Za-z]{2,}", words)) >= 10
 
 
-def body_links(text: str) -> list[tuple[str, str]]:
-    """Return (url, line) for hyperlinks embedded in prose, not navigation menus."""
-    found = []
+SKIP_SECTION = re.compile(
+    r"^\W*(related( (stories|articles|coverage|content|reading|news|posts|links))?|read (more|next|also)|"
+    r"more (from|stories|on this|news|to read|coverage)\b.*|recommended( (for you|stories|reading))?|"
+    r"you (may|might) (also )?(like|enjoy)|most (read|popular|viewed|shared)|trending( now| stories)?|"
+    r"see also|further reading|popular (stories|now|posts)|latest (news|stories|posts)|top stories|"
+    r"editor'?s picks|what to read next|keep reading)\W*$", re.I)
+FOOTER = re.compile(r"^\W*(©|copyright\b|all rights reserved|subscribe to (our|the)\b|sign up for (our|the)\b|"
+                    r"share this (article|story|post)|follow us on)", re.I)
+HEADING = re.compile(r"^\s*(#{1,6}\s+\S|\*\*[^*]{2,80}\*\*\s*$|__[^_]{2,80}__\s*$)")
+GENERIC_HOST_LABELS = {"news", "www", "edition", "amp", "mobile", "beta", "blog", "blogs", "press", "media"}
+PROFILE_HOSTS = {
+    "github.com", "gitlab.com", "huggingface.co", "medium.com", "substack.com", "linktr.ee", "patreon.com",
+    "vimeo.com", "soundcloud.com", "open.spotify.com", "apps.apple.com", "discord.gg", "discord.com",
+}
+
+
+def registrable_label(host: str) -> str:
+    """The organisation part of a host: "halvern" for port.halvern.example, "bbc" for bbc.co.uk."""
+    labels = [label for label in host.lower().split(".") if label]
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gov", "ac", "edu"}:
+        return labels[-3]
+    return labels[-2] if len(labels) >= 2 else (labels[0] if labels else "")
+
+
+def own_profile(citing_url, url: str) -> bool:
+    """A link from an organisation to its own profile on a platform (github.com/openai from openai.com)."""
+    label = registrable_label(host_of(citing_url))
+    first = urlsplit(url).path.strip("/").split("/")[0].lstrip("@").lower()
+    return bool(label) and label not in GENERIC_HOST_LABELS and host_of(url) in PROFILE_HOSTS and first == label
+
+
+def article_lines(text: str):
+    """Lines of the article body without "related stories" sections or the page footer."""
+    skipping = False
     for line in text.splitlines():
+        stripped = line.strip()
+        bare = re.sub(r"[#*_]", "", stripped).strip()
+        if FOOTER.match(bare):
+            return
+        is_heading = bool(HEADING.match(stripped)) or (0 < len(bare) <= 40 and bool(SKIP_SECTION.match(bare)))
+        if is_heading:
+            skipping = bool(SKIP_SECTION.match(bare))
+            if skipping:
+                continue
+        elif skipping and "](" not in stripped and len(re.findall(r"[A-Za-z]{2,}", stripped)) >= 25:
+            skipping = False  # a long prose paragraph means the article body resumed
+        if not skipping:
+            yield line
+
+
+def body_links(text: str) -> list[tuple[str, str]]:
+    """Return (url, line) for hyperlinks embedded in prose, not navigation menus or related-story lists."""
+    found = []
+    for line in article_lines(text):
         if "](" not in line or not _prose_line(line):
             continue
         for match in MARKDOWN_LINK.finditer(line):
@@ -307,7 +357,7 @@ def detect_connections(claim: str, sources: list[Source]) -> tuple[list[Connecti
                 ref["cites"].setdefault(citing.id, (quote, ConnectionKind.credits_outlet))
         for url, line in body_links(citing.text):
             host = host_of(url)
-            if not host or host == own_host or _low_value(host):
+            if not host or host == own_host or _low_value(host) or own_profile(citing.url, url):
                 continue
             target = by_url.get(canonical(url))
             if target and target.id != citing.id:
@@ -326,6 +376,7 @@ def detect_connections(claim: str, sources: list[Source]) -> tuple[list[Connecti
                 label = host + (f"/…/{path.rsplit('/', 1)[-1][:28]}" if path.count("/") > 1 else path[:30])
                 ref = upstream(key, label, host, url, kind)
             ref.setdefault("relevant", set())
+            ref.setdefault("pages", {}).setdefault(citing.id, canonical(url))
             if relevant:
                 ref["relevant"].add(citing.id)
             ref["cites"].setdefault(citing.id, (line, ConnectionKind.cites_link))
@@ -333,15 +384,21 @@ def detect_connections(claim: str, sources: list[Source]) -> tuple[list[Connecti
     # Keep upstreams credited by name or linked by two or more retrieved sources.
     # Related-story links are common in article bodies, so a single link counts
     # only when it points at a primary document from a claim-relevant line.
+    # Links to two different pages of one outlet ("related story" links) count only
+    # when both linking lines are about the claim.
     kept = []
     for key, ref in upstream_refs.items():
         cites = ref["cites"]
         credited = any(kind == ConnectionKind.credits_outlet for _, kind in cites.values())
-        if len(cites) >= 2 or credited or (ref["kind"] == "document" and ref.get("relevant")):
+        shared = len(cites) >= 2
+        if shared and key.startswith("outlet:") and not credited:
+            pages = set(ref.get("pages", {}).values())
+            shared = len(pages) == 1 or len(ref.get("relevant", set())) >= 2
+        if shared or credited or (ref["kind"] == "document" and ref.get("relevant")):
             kept.append((key, ref))
     kept.sort(key=lambda item: (-len(item[1]["cites"]), item[1]["kind"] != "document", item[1]["name"]))
     upstreams: list[Upstream] = []
-    for index, (key, ref) in enumerate(kept[:6], start=1):
+    for index, (_key, ref) in enumerate(kept[:6], start=1):
         uid = f"u{index}"
         upstreams.append(Upstream(id=uid, name=ref["name"][:100], domain=ref["domain"], url=ref["url"],
                                   kind=ref["kind"], cited_by=sorted(ref["cites"])))
@@ -395,18 +452,32 @@ def _normalized(text: str) -> str:
     return " ".join(text.replace("*", "").replace("_", "").split()).lower()
 
 
-def assess_stances(claim: str, sources: list[Source], provider=None) -> dict[str, int]:
+def settle_stance(stance: str, quote: str | None, text: str) -> tuple[str, str | None]:
+    """Keep "addresses" only when it comes with a sentence that is really in the article."""
+    if stance != "addresses":
+        return stance, None
+    quote = (quote or "").strip()
+    if quote and quote in text:
+        return "addresses", quote[:2000]
+    if quote and _normalized(quote) in _normalized(text):
+        return "addresses", None  # the text is there, but not byte-for-byte
+    return "related", None
+
+
+def assess_stances(claim: str, sources: list[Source], provider=None, skip_assessed: bool = False) -> dict[str, int]:
     """Mark each source as addressing the claim, only its topic, or neither.
 
     The model reads each article (in parallel); an "addresses" answer must come
     with a sentence found in the article, otherwise it is downgraded to
-    "related". Without a model, the lexical fallback is used.
+    "related". Without a model, the lexical fallback is used. With
+    ``skip_assessed``, sources the model already read keep their result.
     """
     from concurrent.futures import ThreadPoolExecutor
-    for source in sources:
+    todo = [s for s in sources if not (skip_assessed and s.stance_basis == "model")]
+    for source in todo:
         source.claim_stance, source.claim_quote = lexical_stance(claim, source)
         source.stance_basis = "lexical"
-    if sources and provider is not None and hasattr(provider, "claim_stance") \
+    if todo and provider is not None and hasattr(provider, "claim_stance") \
             and getattr(provider, "classification_available", True):
         def check(source):
             try:
@@ -414,23 +485,13 @@ def assess_stances(claim: str, sources: list[Source], provider=None) -> dict[str
             except Exception:  # one failed check must not sink the report
                 return source, None
 
-        with ThreadPoolExecutor(max_workers=min(4, len(sources))) as pool:
-            results = list(pool.map(check, sources))
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+            results = list(pool.map(check, todo))
         for source, result in results:
             if result is None:
                 continue
-            stance, quote = result
-            if stance == "addresses":
-                quote = (quote or "").strip()
-                if quote and quote in source.text:
-                    source.claim_quote = quote[:2000]
-                elif quote and _normalized(quote) in _normalized(source.text):
-                    source.claim_quote = None  # the text is there, but not byte-for-byte
-                else:
-                    stance, source.claim_quote = "related", None
-            else:
-                source.claim_quote = None
-            source.claim_stance, source.stance_basis = stance, "model"
+            stance, quote = settle_stance(result[0], result[1], source.text)
+            source.claim_stance, source.claim_quote, source.stance_basis = stance, quote, "model"
     counts = {"addresses": 0, "related": 0, "unrelated": 0}
     for source in sources:
         counts[source.claim_stance or "addresses"] += 1
@@ -488,7 +549,17 @@ def build_trails(sources: list[Source], edges: list[Edge], connections: list[Con
         # The anchor is a root of the trail: nothing inside the trail points into it.
         # Prefer a retrieved primary source, then whatever the most members reuse,
         # then the earliest dated member.
-        directed = [(c.source, c.target) for c in connections if c.directed and c.source in member_set]
+        def self_reference(connection: Connection) -> bool:
+            upstream_node, citing = upstream_by_id.get(connection.source), by_id.get(connection.target)
+            if not upstream_node or not citing:
+                return False
+            label = registrable_label(host_of(citing.url))
+            first = urlsplit(upstream_node.url or "").path.strip("/").split("/")[0].lstrip("@").lower()
+            return bool(label) and label not in GENERIC_HOST_LABELS and (
+                registrable_label(upstream_node.domain or host_of(upstream_node.url)) == label or first == label)
+
+        directed = [(c.source, c.target) for c in connections
+                    if c.directed and c.source in member_set and not self_reference(c)]
         directed += [(e.source, e.target) for e in edges
                      if e.relation == Relation.dependent and e.source in member_set]
         incoming = {target for _, target in directed}
@@ -496,7 +567,7 @@ def build_trails(sources: list[Source], edges: list[Edge], connections: list[Con
         roots = [m for m in members if m not in incoming] or members
         rank = {sid: n for n, sid in enumerate(source_ids)}
 
-        def anchor_key(m):
+        def anchor_key(m, outgoing=outgoing, rank=rank):
             source = by_id.get(m)
             return (source is not None and source.source_kind == SourceKind.primary,
                     outgoing[m], source is not None, -rank.get(m, len(rank)))
@@ -534,14 +605,36 @@ def _pair_names(a: Source, b: Source) -> tuple[str, str]:
 
 
 def earliest_on_claim(sources: list[Source]) -> str | None:
-    """Earliest dated source among those about the claim; off-topic articles never count."""
+    """Earliest dated source among those about the claim; off-topic articles never count.
+
+    Internet Archive captures never decide this. A capture shows that a URL existed,
+    not that it carried the claim then: pages such as encyclopaedia entries and live
+    blogs are edited after they are first captured.
+    """
     dated = [s for s in sources if s.published_at and s.claim_stance not in ("related", "unrelated")]
     return min(dated, key=lambda s: s.published_at).id if dated else None
 
 
+def pair_observations(earlier: Source, later: Source) -> list[str]:
+    """Facts found by code about one pair, offered to the classifier as hints."""
+    notes = []
+    if canonical(earlier.url) in {canonical(link) for link in later.links} | {canonical(u) for u, _ in body_links(later.text)}:
+        notes.append("The later article links to the earlier article's URL.")
+    if canonical(later.url) in {canonical(link) for link in earlier.links}:
+        notes.append("The earlier article links to the later article's URL.")
+    own = outlet_for(host_of(earlier.url))
+    if own and own in {domain for domain, _ in outlet_credits(later)}:
+        notes.append(f"The later article credits {OUTLETS[own][0]} by name.")
+    found = shared_passage(*_ordered(earlier, later)[:2])
+    if found:
+        notes.append(f"Both articles contain the same {found[0]}-word passage.")
+    return notes
+
+
 def build_brief(claim: str, sources: list[Source], edges: list[Edge], connections: list[Connection],
                 upstreams: list[Upstream], trails: list[EvidenceTrail], warnings: list[str],
-                differences: list[ClaimDifference] | None = None) -> ReportBrief:
+                differences: list[ClaimDifference] | None = None,
+                statements: list[ClaimStatement] | None = None) -> ReportBrief:
     """Write a short, grounded summary of what the graph shows. No truth verdict.
 
     Only sources that address the claim itself count. Articles that merely share
@@ -687,7 +780,7 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
     if differences:
         d = differences[0]
         base_name, other_name = _pair_names(by_id[d.source], by_id[d.target])
-        changes = "; ".join(f"{b} where {base_name} gives {a}" for a, b in zip(d.source_figures, d.target_figures))
+        changes = "; ".join(f"{b} where {base_name} gives {a}" for a, b in zip(d.source_figures, d.target_figures, strict=False))
         more = len(differences) - 1
         points.append(BriefPoint(tone="warn", source_ids=sorted({i for x in differences for i in (x.source, x.target)}),
             text=f"{other_name} states {changes}"
@@ -702,6 +795,20 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
             text=f"{later_name} updates the account from {earlier_name}"
                  + (f", and {more} other update{'s revise' if more != 1 else ' revises'} earlier reports" if more else "")
                  + "."))
+    stated = sorted((st for st in (statements or []) if st.source_id in by_id and st.states_claim
+                     and by_id[st.source_id].published_at),
+                    key=lambda st: by_id[st.source_id].published_at)
+    if len(stated) >= 2 and stated[0].certainty == "hedged":
+        firm = [st for st in stated[1:] if st.certainty == "definite"]
+        if firm:
+            first_name, firm_name = _pair_names(by_id[stated[0].source_id], by_id[firm[0].source_id])
+            points.append(BriefPoint(tone="warn", source_ids=[stated[0].source_id] + [st.source_id for st in firm],
+                text=f"The claim hardened as it spread: {first_name} first reported it with “{stated[0].hedge}”, "
+                     f"but {firm_name} states it as fact."))
+    if stated and stated[0].anonymous and stated[0].attributed_to:
+        points.append(BriefPoint(tone="info", source_ids=[stated[0].source_id],
+            text=f"The earliest dated account, from {publisher_name(by_id[stated[0].source_id].url)}, credits "
+                 f"“{stated[0].attributed_to}”, an unnamed source."))
     independent = [e for e in verified if e.relation == Relation.independent]
     if independent:
         points.append(BriefPoint(tone="good", source_ids=sorted({i for e in independent for i in (e.source, e.target)}),
@@ -719,8 +826,10 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
     points = points[:7 - len(tail)] + tail
     if off:
         points.append(BriefPoint(tone="muted", source_ids=[s.id for s in off],
-            text=f"{len(off)} other article{'s' if len(off) != 1 else ''} mention the topic but not this claim; "
-                 "they are greyed out on the map and left out of these counts."))
+            text=(f"{len(off)} other articles mention the topic but not this claim; they are greyed out on the map "
+                  "and left out of these counts." if len(off) != 1 else
+                  "1 other article mentions the topic but not this claim; it is greyed out on the map and left out "
+                  "of these counts.")))
     return ReportBrief(headline=headline, lede=lede, article_count=n, trail_count=trail_count,
                        connected_count=len(connected_ids), upstream_count=len(upstreams),
                        signal_count=len(connections), off_claim_count=len(off), claim_found=True,
@@ -743,5 +852,5 @@ def analyze(claim: str, sources: list[Source], edges: list[Edge], warnings: list
     trails = build_trails(sources, edges, connections, upstreams)
     statements = build_statements(claim, sources)
     differences = compare_statements(claim, sources, statements)
-    brief = build_brief(claim, sources, edges, connections, upstreams, trails, warnings, differences)
+    brief = build_brief(claim, sources, edges, connections, upstreams, trails, warnings, differences, statements)
     return Analysis(connections, upstreams, trails, brief, statements, differences)

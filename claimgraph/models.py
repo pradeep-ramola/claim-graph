@@ -89,6 +89,9 @@ class Source(Article):
     claim_stance: Literal["addresses", "related", "unrelated"] | None = None
     claim_quote: str | None = None
     stance_basis: Literal["model", "lexical"] | None = None
+    # First Internet Archive capture of an undated page. The page existed by
+    # then, so this is an upper bound on publication, never a publication date.
+    archived_by: datetime | None = None
 
 
 class DiscardedSource(BaseModel):
@@ -216,6 +219,12 @@ class ClaimStatement(BaseModel):
     states_claim: bool = False
     figures: list[Figure] = Field(default_factory=list)
     differs_from_claim: list[str] = Field(default_factory=list)
+    # "hedged" when the sentence carries an epistemic hedge such as "reportedly" or "may".
+    certainty: Literal["definite", "hedged"] = "definite"
+    hedge: str | None = None
+    # Who the sentence itself credits ("according to ...", "..., officials said").
+    attributed_to: str | None = None
+    anonymous: bool = False
 
 
 class ClaimDifference(BaseModel):
@@ -264,14 +273,18 @@ class AgentAction(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     query: str | None = Field(default=None, max_length=400)
     urls: list[HttpUrl] = Field(default_factory=list, max_length=5)
+    # Extraction targets chosen by ID from the planner's allowed_links list.
+    link_ids: list[str] = Field(default_factory=list, max_length=5)
+    # Search only for coverage published before this date.
+    before: date | None = None
 
     @model_validator(mode="after")
     def action_arguments(self):
         if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("Search actions require a query")
-        if self.action == "extract" and not self.urls:
+        if self.action == "extract" and not (self.urls or self.link_ids):
             raise ValueError("Extract actions require URLs")
-        if self.action == "stop" and (self.query or self.urls):
+        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before):
             raise ValueError("Stop actions cannot include query or URLs")
         return self
 
@@ -299,6 +312,8 @@ class Report(BaseModel):
     brief: ReportBrief = Field(default_factory=ReportBrief)
     statements: list[ClaimStatement] = Field(default_factory=list)
     differences: list[ClaimDifference] = Field(default_factory=list)
+    # Provider calls, tokens and cache hits used by this investigation.
+    usage: dict[str, int] = Field(default_factory=dict)
     # Version of the deterministic analysis (signals, trails, brief, statements)
     # stored with the report. Older reports are re-analysed when read.
     analysis_version: int = 0

@@ -1,8 +1,10 @@
 import hashlib
 import inspect
+import logging
 import re
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -13,9 +15,10 @@ from .models import (
 )
 from .providers import Provider, ProviderError
 from .signals import (
-    ANALYSIS_VERSION, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances, earliest_on_claim,
-    infer_published_at,
+    ANALYSIS_VERSION, GENERIC_HOST_LABELS, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances,
+    detect_connections, earliest_on_claim, infer_published_at, registrable_label, settle_stance, shared_passage,
 )
+from .statements import build_statements, compare_statements
 from .workflow import WorkflowState
 
 
@@ -284,19 +287,13 @@ def canonical(url) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/") or "/", parts.query, ""))
 
 
-GENERIC_HOST_LABELS = {"news", "www", "edition", "amp", "mobile", "beta", "blog", "blogs", "press", "media"}
 ATTRIBUTION_PHRASE = (r"(?:according\s+to|reported\s+by|reports?\s+from|first\s+reported\s+by|as\s+reported\s+by|"
                       r"citing|cited\s+by|source:|via)")
 
 
 def publisher_label(host: str) -> str:
     """The registrable name of a host: "halvern" for port.halvern.example, "bbc" for bbc.co.uk."""
-    labels = [label for label in host.split(".") if label]
-    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gov", "ac", "edu"}:
-        label = labels[-3]
-    else:
-        label = labels[-2] if len(labels) >= 2 else (labels[0] if labels else "")
-    label = re.sub(r"[^a-z0-9]+", " ", label).strip()
+    label = re.sub(r"[^a-z0-9]+", " ", registrable_label(host)).strip()
     return "" if label in GENERIC_HOST_LABELS else label
 
 
@@ -359,14 +356,25 @@ def conservative_relation(earlier: Source, later: Source, claim: str = "") -> Ed
 
 
 def validate_edge(edge: Edge, earlier: Source, later: Source) -> Edge:
+    """Accept a proposed edge only when its IDs, direction and quotations check out.
+
+    A dependency may run from the later-listed source to the earlier one when no
+    publication dates fix their order; its evidence must then come from the source
+    that relies on the other, as for every dependency.
+    """
     sources = {earlier.id: earlier, later.id: later}
-    if edge.source != earlier.id or edge.target != later.id:
+    swapped = (edge.source, edge.target) == (later.id, earlier.id)
+    if (edge.source, edge.target) != (earlier.id, later.id) and not swapped:
         raise ProviderError("Classifier returned unexpected source IDs")
     invalid = [e for e in edge.evidence
                if e.source_id not in sources or e.quote not in sources[e.source_id].text]
     if edge.relation == Relation.unclear:
+        edge.source, edge.target = earlier.id, later.id
         edge.evidence = [e for e in edge.evidence if e not in invalid]
         return edge
+    if swapped and (edge.relation != Relation.dependent or (
+            earlier.published_at and later.published_at and earlier.published_at < later.published_at)):
+        raise ProviderError("Classifier reversed a pair whose order is fixed by publication dates")
     if invalid:
         raise ProviderError("Classifier evidence failed verbatim verification")
     if not edge.evidence:
@@ -374,6 +382,8 @@ def validate_edge(edge: Edge, earlier: Source, later: Source) -> Edge:
     if edge.relation in (Relation.independent, Relation.update, Relation.contradiction):
         if set(e.source_id for e in edge.evidence) != set(sources):
             raise ProviderError("Comparison requires evidence from both sources")
+    if edge.relation == Relation.dependent and not any(e.source_id == edge.target for e in edge.evidence):
+        raise ProviderError("Dependency evidence must come from the article that relies on the other")
     return edge
 
 
@@ -462,10 +472,43 @@ def build_lineages(sources: list[Source], edges: list[Edge],
 
 
 ProgressCallback = Callable[[Event, list[Source], list[Edge]], None]
+CancelCheck = Callable[[], bool]
+# Off-topic sources the model has read are kept for context, up to this many; they never use source slots.
+MAX_OFF_CLAIM = 3
+# A verbatim passage this long rules out independence on its own.
+FAST_TRACK_SHARED_WORDS = 40
+audit = logging.getLogger("claimgraph.audit")
+
+
+def fast_track(earlier: Source, later: Source, claim: str) -> Edge | None:
+    """Decide a pair from text evidence alone when a model call could add nothing safe.
+
+    Explicit attribution found by the deterministic check is accepted as a
+    dependency, unless the two statements give different figures (a possible
+    update the classifier should judge). A long verbatim passage without credit
+    rules out independence and leaves dependency unverified, which is "unclear".
+    """
+    edge = conservative_relation(earlier, later, claim)
+    if edge.relation == Relation.dependent:
+        if compare_statements(claim, [earlier, later], build_statements(claim, [earlier, later])):
+            return None
+        edge.rationale = "Decided from text evidence without a model call: " + edge.rationale
+        return edge
+    found = shared_passage(earlier, later)
+    if found and found[0] >= FAST_TRACK_SHARED_WORDS:
+        words, quote_earlier, quote_later = found
+        return Edge(source=earlier.id, target=later.id, relation=Relation.unclear,
+                    rationale=(f"The articles share a {words}-word passage word for word, but neither credits the "
+                               "other. Copied text rules out independence, and without attribution the dependency "
+                               "cannot be verified."),
+                    evidence=[Evidence(source_id=earlier.id, quote=quote_earlier),
+                              Evidence(source_id=later.id, quote=quote_later)])
+    return None
 
 
 def investigate(request: InvestigationRequest, provider: Provider | None = None,
-                progress_callback: ProgressCallback | None = None) -> Report:
+                progress_callback: ProgressCallback | None = None,
+                cancel_check: CancelCheck | None = None) -> Report:
     start = time.monotonic()
     report_id = str(uuid4())
     sources: list[Source] = []
@@ -479,10 +522,22 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     extractions = 0
     steps = 0
     provider_failures = 0
+    off_claim_kept = 0
+    earlier_search_done = False
+    stance_checked: dict[str, tuple[str, str | None]] = {}
     pending = list(request.articles)
     stop = "evidence_exhausted"
     initial_query = " ".join(filter(None, [request.claim, request.context,
                                             str(request.approximate_date) if request.approximate_date else ""]))[:400]
+
+    def on_claim(source: Source) -> bool:
+        return source.claim_stance not in ("related", "unrelated")
+
+    def on_claim_count() -> int:
+        return sum(on_claim(source) for source in sources)
+
+    def cancelled() -> bool:
+        return bool(cancel_check and cancel_check())
 
     def event(action, detail, state="", next_state=""):
         """Append a safe, bounded decision event without provider secrets or bodies."""
@@ -493,21 +548,26 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             state=state.value if isinstance(state, WorkflowState) else state,
             next_state=next_state.value if isinstance(next_state, WorkflowState) else next_state,
             remaining_budgets={
-                "sources": max(0, request.max_sources - len(sources)),
+                "sources": max(0, request.max_sources - on_claim_count()),
                 "searches": max(0, request.max_searches - searches),
                 "extractions": max(0, request.max_extractions - extractions),
                 "steps": max(0, request.max_steps - steps),
                 "seconds": max(0, int(request.max_seconds - (time.monotonic() - start))),
             },
         ))
+        last = trace[-1]
+        audit.info("Trace event", extra={"fields": {"report": report_id, "seq": last.sequence, "action": last.action,
+                                                    "state": last.state, "next": last.next_state,
+                                                    "detail": last.detail[:300]}})
         if progress_callback:
-            progress_callback(trace[-1], list(sources), list(edges))
+            progress_callback(last, list(sources), list(edges))
 
     time_hint = event_time_hint(request)
     try:
         search_parameters = inspect.signature(provider.search).parameters if provider else {}
     except (TypeError, ValueError):
         search_parameters = {}
+    reads_claims = request.mode == "live" and provider is not None and hasattr(provider, "claim_stance")
 
     def with_page_dates(articles: list[Article]) -> list[Article]:
         """Replace missing or search-index dates with the page's declared publish date."""
@@ -525,10 +585,30 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         return [a.model_copy(update={"published_at": found[str(a.url)], "date_basis": "metadata"})
                 if str(a.url) in found else a for a in articles]
 
+    def read_claims(articles: list[Article]):
+        """Check new candidates against the claim in parallel, before any of them takes a source slot."""
+        if not reads_claims or not getattr(provider, "classification_available", True):
+            return
+        todo = [a for a in articles if canonical(a.url) not in visited and canonical(a.url) not in stance_checked
+                and assess_relevance(request.claim, a)[0] and not is_index_page(a, request.claim)]
+        if not todo:
+            return
+
+        def check(article: Article):
+            try:
+                return canonical(article.url), provider.claim_stance(request.claim, article)
+            except Exception:  # one failed check must not stop the investigation
+                return canonical(article.url), None
+
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+            for key, result in pool.map(check, todo):
+                if result:
+                    stance_checked[key] = result
+
     def allowed_urls():
         seeded = {canonical(url) for url in request.seed_urls}
         candidates = [str(url) for url in request.seed_urls]
-        candidates.extend(str(link) for source in sources for link in source.links)
+        candidates.extend(str(link) for source in sources if on_claim(source) for link in source.links)
         unique = list(dict.fromkeys(url for url in candidates if canonical(url) not in visited))
 
         def evidence_priority(url: str):
@@ -552,11 +632,42 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
 
         return sorted(unique, key=evidence_priority)[:20]
 
+    def earliest_known() -> date | None:
+        dated = [source.published_at for source in sources if on_claim(source) and source.published_at]
+        return min(dated).date() if dated else None
+
+    def gaps() -> list[str]:
+        """What evidence is still missing, in plain words, for the planner."""
+        relevant = [source for source in sources if on_claim(source)]
+        notes = []
+        if not relevant:
+            notes.append("No retrieved source addresses the claim yet.")
+        elif not any(source.source_kind == SourceKind.primary for source in relevant):
+            notes.append("No primary source (official site, filing or statement) has been retrieved.")
+        undated = [source.id for source in relevant if not source.published_at]
+        if undated:
+            notes.append(f"{len(undated)} source(s) state no publication date: {', '.join(undated)}.")
+        if len(sources) > len(relevant):
+            notes.append(f"{len(sources) - len(relevant)} retrieved source(s) do not address the claim; change the query.")
+        if relevant:
+            names = [upstream.name for upstream in detect_connections(request.claim, relevant)[1]][:3]
+            if names:
+                notes.append("Credited or linked but not retrieved: " + "; ".join(names) + ".")
+        known = earliest_known()
+        if known and not earlier_search_done:
+            notes.append(f"Earliest dated source so far: {known.isoformat()}. Earlier coverage may exist; "
+                         "search with before set to that date.")
+        return notes
+
     def fallback_action(reason):
         urls = allowed_urls()
         if urls and extractions < request.max_extractions and hasattr(provider, "extract"):
             return AgentAction(action="extract", urls=urls[:5], reason=reason)
         if searches < request.max_searches:
+            known = earliest_known()
+            if known and not earlier_search_done and "before" in search_parameters and on_claim_count() >= 2:
+                return AgentAction(action="search", query=request.claim[:400], before=known,
+                                   reason=f"{reason} Look for coverage older than the earliest source found."[:500])
             query = initial_query or request.claim
             if urls:
                 query = f"{request.claim} {urls[0]}"[:400]
@@ -566,16 +677,19 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         return AgentAction(action="stop", reason="No safe retrieval action remains within the configured budgets.")
 
     def plan_action():
+        links = {f"L{index}": url for index, url in enumerate(allowed_urls(), start=1)}
         state = {
             "sources": [{"id": source.id, "title": source.title, "url": str(source.url),
-                         "published_at": source.published_at.isoformat() if source.published_at else None}
+                         "published_at": source.published_at.isoformat() if source.published_at else None,
+                         "claim_stance": source.claim_stance}
                         for source in sources],
             "relationships": [{"source": edge.source, "target": edge.target,
                                "relation": edge.relation.value, "rationale": edge.rationale[:300]}
                               for edge in edges],
-            "allowed_urls": allowed_urls(),
+            "allowed_links": [{"id": key, "url": url} for key, url in links.items()],
+            "gaps": gaps(),
             "remaining_budgets": {
-                "sources": request.max_sources - len(sources),
+                "sources": request.max_sources - on_claim_count(),
                 "searches": request.max_searches - searches,
                 "extractions": request.max_extractions - extractions,
                 "steps": request.max_steps - steps,
@@ -595,8 +709,10 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             return fallback_action("Planner failed; continue with the safest useful retrieval action.")
 
         if action.action == "extract":
-            permitted = {canonical(url): url for url in allowed_urls()}
-            selected = [permitted[canonical(url)] for url in action.urls if canonical(url) in permitted]
+            permitted = {canonical(url): url for url in links.values()}
+            selected = [links[key.strip().upper()] for key in action.link_ids if key.strip().upper() in links]
+            selected += [permitted[canonical(url)] for url in action.urls if canonical(url) in permitted]
+            selected = list(dict.fromkeys(selected))
             if not selected:
                 warnings.append("Planner proposed unobserved extraction URLs; action was rejected.")
                 event("recover", "Rejected planner URLs outside supplied or discovered evidence.",
@@ -610,12 +726,18 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
           WorkflowState.PLAN if request.mode == "live" and not pending else WorkflowState.INSPECT)
     if request.mode == "live" and provider is None:
         raise ProviderError("Live provider is required")
+    read_claims(pending)
 
     while True:
+        if cancelled():
+            stop = "cancelled"
+            event("recover", "Cancelled by the user; finalizing the evidence gathered so far.",
+                  WorkflowState.BUDGET_CHECK, WorkflowState.FINALIZE)
+            break
         if time.monotonic() - start >= request.max_seconds:
             stop = "time_budget"
             break
-        if len(sources) >= request.max_sources:
+        if on_claim_count() >= request.max_sources:
             stop = "source_budget"
             break
 
@@ -637,7 +759,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                   WorkflowState.PLAN, planned_state)
 
             if action.action == "stop":
-                if len(sources) < 2 and searches < request.max_searches:
+                if on_claim_count() < 2 and searches < request.max_searches:
                     event("recover", "Planner attempted to stop before two sources; required one bounded search.",
                           WorkflowState.PLAN, WorkflowState.RECOVER)
                     action = fallback_action("Collect enough evidence for at least one source comparison.")
@@ -653,21 +775,27 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         break
                 if action.action == "search":
                     searches += 1
-                    event("search", f"Search {searches}: {action.query}",
+                    before = action.before if action.before and "before" in search_parameters else None
+                    event("search", f"Search {searches}: {action.query}"
+                          + (f" — published before {before.isoformat()}" if before else ""),
                           WorkflowState.PLAN, WorkflowState.SEARCH)
                     try:
-                        remaining_sources = request.max_sources - len(sources)
+                        remaining_sources = request.max_sources - on_claim_count()
                         follow_up_available = (
                             extractions < request.max_extractions or searches < request.max_searches
                         )
                         reserve = 1 if follow_up_available and remaining_sources > 1 else 0
                         search_limit = max(1, min(3, remaining_sources - reserve))
-                        if time_hint[1] and "past_event" in search_parameters:
+                        if before:
+                            earlier_search_done = True
+                            pending = provider.search(action.query, search_limit, before=before)
+                        elif time_hint[1] and "past_event" in search_parameters:
                             pending = provider.search(action.query, search_limit,
                                                       published_near=time_hint[0], past_event=True)
                         else:
                             pending = provider.search(action.query, search_limit)
                         pending = with_page_dates(pending)
+                        read_claims(pending)
                     except ProviderError as error:
                         provider_failures += 1
                         warnings.append(str(error))
@@ -694,6 +822,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 try:
                     pending = provider.extract(urls, request.claim)
                     pending = with_page_dates(pending)
+                    read_claims(pending)
                 except ProviderError as error:
                     provider_failures += 1
                     warnings.append(str(error))
@@ -734,19 +863,44 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             event("discard_irrelevant", f"Excluded off-topic result: {article.title[:160]}",
                   WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
             continue
+        stance = quote = None
+        if url in stance_checked:
+            stance, quote = settle_stance(*stance_checked[url], article.text)
+            if stance != "addresses":
+                if off_claim_kept >= MAX_OFF_CLAIM:
+                    discarded_sources.append(DiscardedSource(
+                        url=article.url, title=article.title,
+                        reason=("Read by the model: it covers the topic but not this claim." if stance == "related"
+                                else "Read by the model: it does not address the claim."),
+                    ))
+                    event("discard_irrelevant", f"Excluded after reading: {article.title[:160]}",
+                          WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+                    continue
+                off_claim_kept += 1
         source = Source(**article.model_dump(), id=f"s{len(sources)+1}",
                         content_hash=hashlib.sha256(article.text.encode()).hexdigest(),
                         source_kind=source_kind(article, request.claim),
                         relevance_score=relevance_score,
-                        matched_claim_terms=matched_terms)
+                        matched_claim_terms=matched_terms,
+                        claim_stance=stance, claim_quote=quote,
+                        stance_basis="model" if stance else None)
         sources.append(source)
-        event("inspect", f"{source.id}: {url}", WorkflowState.INSPECT, WorkflowState.COMPARE)
+        event("inspect", f"{source.id}: {url}", WorkflowState.INSPECT,
+              WorkflowState.COMPARE if on_claim(source) else WorkflowState.BUDGET_CHECK)
+        if stance:
+            verdict = {"addresses": "addresses the claim", "related": "covers the topic but not this claim",
+                       "unrelated": "does not address the claim"}[stance]
+            event("check_claim", f"{source.id} {verdict} (read by the model)"
+                  + ("." if on_claim(source) else "; kept for context, not compared and not counted."),
+                  WorkflowState.INSPECT, WorkflowState.COMPARE if on_claim(source) else WorkflowState.BUDGET_CHECK)
+        if not on_claim(source):
+            continue
 
-        previous_sources = sources[:-1]
+        previous_sources = [other for other in sources[:-1] if on_claim(other)]
         if len(previous_sources) > MAX_COMPARISONS_PER_SOURCE:
             source_links = {canonical(link) for link in source.links}
 
-            def comparison_priority(other: Source):
+            def comparison_priority(other: Source, source: Source = source, source_links: set = source_links):
                 directly_linked = canonical(other.url) in source_links or canonical(source.url) in {
                     canonical(link) for link in other.links
                 }
@@ -767,6 +921,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             comparison_sources = previous_sources
 
         for other in comparison_sources:
+            if cancelled():
+                stop = "cancelled"
+                break
             if time.monotonic() - start >= request.max_seconds:
                 stop = "time_budget"
                 break
@@ -779,6 +936,14 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             compared.add(pair)
             event("compare", f"Classify relationship {a.id} → {b.id}.",
                   WorkflowState.COMPARE, WorkflowState.VALIDATE_EDGE)
+            if request.mode == "live":
+                quick = fast_track(a, b, request.claim)
+                if quick is not None:
+                    edges.append(quick)
+                    event("fast_track_edge",
+                          f"Decided {a.id} → {b.id} as {quick.relation.value} from text evidence without a model call.",
+                          WorkflowState.COMPARE, WorkflowState.UPDATE_GRAPH)
+                    continue
             if request.mode == "live" and not getattr(provider, "classification_available", True):
                 fallback_edge = conservative_relation(a, b, request.claim)
                 fallback_edge.rationale = (
@@ -795,8 +960,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             try:
                 edge = (provider.classify(request.claim, a, b) if request.mode == "live"
                         else conservative_relation(a, b, request.claim))
-                edges.append(validate_edge(edge, a, b))
-                event("validate_edge", f"Accepted {a.id} → {b.id} as {edge.relation.value}.",
+                edge = validate_edge(edge, a, b)
+                edges.append(edge)
+                event("validate_edge", f"Accepted {edge.source} → {edge.target} as {edge.relation.value}.",
                       WorkflowState.VALIDATE_EDGE, WorkflowState.UPDATE_GRAPH)
             except ProviderError as error:
                 repaired = None
@@ -812,7 +978,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         warnings.append(str(repair_error))
                 if repaired is not None:
                     edges.append(repaired)
-                    event("validate_edge", f"Accepted repaired {a.id} → {b.id} as {repaired.relation.value}.",
+                    event("validate_edge", f"Accepted repaired {repaired.source} → {repaired.target} as {repaired.relation.value}.",
                           WorkflowState.REPAIR_EDGE, WorkflowState.UPDATE_GRAPH)
                 else:
                     warnings.append(str(error))
@@ -874,22 +1040,39 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         warnings.append("Sensitive allegation: absence of verified lineage is not confirmation; require credible primary evidence and human review.")
     if request.mode == "offline":
         warnings.append("Offline baseline detects explicit URL attribution only; semantic independence, updates and contradictions require live classification or human review.")
+    if stop == "cancelled":
+        warnings.append("The investigation was cancelled before its budgets were used; the evidence is partial.")
     finding = build_finding(sources, edges, len(discarded_sources), sensitive)
     answer = build_answer(request.claim, sources, edges, sensitive)
     lineages = build_lineages(sources, edges, groups)
     if request.mode == "live" and sources:
-        counts = assess_stances(request.claim, sources, provider)
+        counts = assess_stances(request.claim, sources, provider, skip_assessed=True)
         event("check_claim",
               f"{counts['addresses']} of {len(sources)} source(s) address the claim itself; "
               f"{counts['related']} only share its topic; {counts['unrelated']} are unrelated.",
               WorkflowState.FINALIZE, WorkflowState.FINALIZE)
         if counts["addresses"] == 0:
             warnings.append("No retrieved source addresses the claim itself; related coverage is shown for context only.")
+    undated = [source for source in sources if on_claim(source) and not source.published_at]
+    if request.mode == "live" and undated and hasattr(provider, "archive_dates") and stop != "cancelled":
+        try:
+            captured = provider.archive_dates([str(source.url) for source in undated])
+        except Exception:  # archive lookups are best-effort
+            captured = {}
+        for source in undated:
+            if str(source.url) in captured:
+                source.archived_by = captured[str(source.url)]
+        if captured:
+            event("observe", f"Found first Internet Archive captures for {len(captured)} of {len(undated)} undated "
+                  "source(s); a capture shows only that the page existed by then.",
+                  WorkflowState.FINALIZE, WorkflowState.FINALIZE)
     # Earliest is judged after the claim check so an off-topic article is never the origin.
     earliest = earliest_on_claim(sources)
     analysis = analyze(request.claim, sources, edges, warnings)
     brief = analysis.brief
     event("stop", stop, WorkflowState.FINALIZE, WorkflowState.STORE)
+    usage = {key: int(value) for key, value in (getattr(provider, "usage", None) or {}).items()
+             if isinstance(value, int)}
     return Report(id=report_id, claim=request.claim, mode=request.mode, sources=sources, edges=edges,
                   evidence_chains=groups, lineages=lineages, earliest_available=earliest,
                   unresolved_sources=unresolved,
@@ -900,4 +1083,4 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                   discarded_sources=discarded_sources,
                   connections=analysis.connections, upstreams=analysis.upstreams, trails=analysis.trails,
                   brief=brief, statements=analysis.statements, differences=analysis.differences,
-                  analysis_version=ANALYSIS_VERSION)
+                  analysis_version=ANALYSIS_VERSION, usage=usage)

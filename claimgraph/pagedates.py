@@ -9,7 +9,14 @@ Guards: the URL must already have been returned by Tavily; HTTPS only; every
 resolved address must be public (no localhost, private, link-local or reserved
 ranges); at most two redirects, each re-validated; 5 s timeout; at most 256 KB
 read; nothing but date metadata is kept. Set ``CLAIMGRAPH_FETCH_DATES=0`` to
-disable all such requests.
+disable all such requests. Each request connects to the exact address that
+passed the public-address check (TLS still verifies the real hostname), so a
+DNS answer that changes between the check and the request cannot redirect it.
+
+For pages that state no date at all, ``archive_many`` asks the Internet
+Archive when it first captured each URL. A capture shows the page existed by
+then, so it is an upper bound on publication, never a publication date. Set
+``CLAIMGRAPH_ARCHIVE_DATES=0`` to disable those lookups.
 """
 import ipaddress
 import json
@@ -18,7 +25,7 @@ import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -48,22 +55,36 @@ def fetching_enabled() -> bool:
     return os.environ.get("CLAIMGRAPH_FETCH_DATES", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-def is_public_https(url: str) -> bool:
-    """True only for https URLs whose host resolves exclusively to public addresses."""
+def public_addresses(url: str) -> list[str]:
+    """Resolved addresses of an https URL, or [] unless every one is public."""
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-        return False
+        return []
     if parts.port not in (None, 443):
-        return False
+        return []
     try:
         infos = socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
-        return False
-    addresses = {info[4][0] for info in infos}
+        return []
+    addresses = list(dict.fromkeys(info[4][0] for info in infos))
     try:
-        return bool(addresses) and all(ipaddress.ip_address(address.split("%")[0]).is_global for address in addresses)
+        if not addresses or not all(ipaddress.ip_address(address.split("%")[0]).is_global for address in addresses):
+            return []
     except ValueError:
-        return False
+        return []
+    return addresses
+
+
+def is_public_https(url: str) -> bool:
+    """True only for https URLs whose host resolves exclusively to public addresses."""
+    return bool(public_addresses(url))
+
+
+def pinned_url(url: str, address: str) -> str:
+    """The same URL with its host replaced by an already-checked IP address."""
+    parts = urlsplit(url)
+    host = f"[{address.split('%')[0]}]" if ":" in address else address
+    return urlunsplit(("https", host, parts.path or "/", parts.query, ""))
 
 
 def _parse_date(value: str) -> datetime | None:
@@ -144,11 +165,15 @@ def parse_published_meta(html: str) -> datetime | None:
 def fetch_published_at(url: str) -> datetime | None:
     current = url
     for _ in range(MAX_REDIRECTS + 1):
-        if not is_public_https(current):
+        addresses = public_addresses(current)
+        if not addresses:
             return None
+        hostname = urlsplit(current).hostname
         try:
-            with httpx.stream("GET", current, timeout=TIMEOUT, follow_redirects=False,
-                              headers={"User-Agent": USER_AGENT, "Accept": "text/html"}) as response:
+            with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client, client.stream(
+                    "GET", pinned_url(current, addresses[0]),
+                    headers={"User-Agent": USER_AGENT, "Accept": "text/html", "Host": hostname},
+                    extensions={"sni_hostname": hostname}) as response:
                 if response.is_redirect:
                     location = response.headers.get("location")
                     if not location:
@@ -168,6 +193,43 @@ def fetch_published_at(url: str) -> datetime | None:
     return None
 
 
+ARCHIVE_CDX = "https://web.archive.org/cdx/search/cdx"
+
+
+def archiving_enabled() -> bool:
+    return os.environ.get("CLAIMGRAPH_ARCHIVE_DATES", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def first_archived(url: str) -> datetime | None:
+    """When the Internet Archive first captured this URL, or None."""
+    try:
+        response = httpx.get(ARCHIVE_CDX, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, params={
+            "url": url, "output": "json", "limit": "1", "fl": "timestamp", "filter": "statuscode:200"})
+        if response.status_code != 200:
+            return None
+        rows = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(rows, list) or len(rows) < 2 or not isinstance(rows[1], list) or not rows[1]:
+        return None
+    stamp = str(rows[1][0])
+    try:
+        value = datetime.strptime(stamp[:14].ljust(14, "0"), "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return value if value.year >= 1996 and value <= datetime.now(UTC) else None
+
+
+def archive_many(urls: list[str]) -> dict[str, datetime]:
+    """First-capture times for several pages; failures are simply absent from the result."""
+    unique = list(dict.fromkeys(u for u in urls if urlsplit(u).scheme in ("http", "https")))[:8]
+    if not unique or not archiving_enabled():
+        return {}
+    with ThreadPoolExecutor(max_workers=min(4, len(unique))) as pool:
+        results = pool.map(first_archived, unique)
+    return {url: value for url, value in zip(unique, results, strict=False) if value}
+
+
 def fetch_many(urls: list[str]) -> dict[str, datetime]:
     """Look up several pages in parallel; failures are simply absent from the result."""
     if not urls or not fetching_enabled():
@@ -175,4 +237,4 @@ def fetch_many(urls: list[str]) -> dict[str, datetime]:
     unique = list(dict.fromkeys(urls))[:12]
     with ThreadPoolExecutor(max_workers=min(6, len(unique))) as pool:
         results = pool.map(fetch_published_at, unique)
-    return {url: value for url, value in zip(unique, results) if value}
+    return {url: value for url, value in zip(unique, results, strict=False) if value}
