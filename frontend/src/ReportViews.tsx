@@ -1,7 +1,8 @@
 import { ArrowUpRight, CircleAlert, CircleCheck, CircleDot, Info, Link2, Quote, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { GLink, GNode, describeLink, distinctName, figureChange, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
-import type { BriefPoint, Report } from "./types";
+import type { BriefPoint, Report, Review, ReviewVerdict } from "./types";
 
 const toneIcon: Record<BriefPoint["tone"], ReactNode> = {
   alert: <CircleAlert size={16} />, warn: <TriangleAlert size={16} />, good: <CircleCheck size={16} />,
@@ -169,7 +170,12 @@ export function Timeline({ report, nodes, links, onSelectNode }: {
       {undated.length > 0 && (
         <div className="undated">
           <span>No date stated</span>
-          {undated.map((node) => <button key={node.id} type="button" onClick={() => onSelectNode(node.id)}>{node.publisher}</button>)}
+          {undated.map((node) => (
+            <button key={node.id} type="button" onClick={() => onSelectNode(node.id)}
+              title={node.archivedBy ? `First archived ${formatDay(node.archivedBy)}; the page may have changed since` : undefined}>
+              {node.publisher}{node.archivedBy ? ` · first archived ${formatDay(node.archivedBy)}` : ""}
+            </button>
+          ))}
         </div>
       )}
       {report.earliest_available && <p className="timeline-note">Earliest dated means earliest within what was retrieved, not the first report anywhere.</p>}
@@ -192,7 +198,70 @@ function Quotes({ report, quotes }: { report: Report; quotes: { source_id: strin
   );
 }
 
-export function LinkDetail({ report, link }: { report: Report; link: GLink }) {
+type ReviewHandler = (link: GLink, verdict: ReviewVerdict, label?: string | null, note?: string) => Promise<void>;
+
+const reviewChoices: [string, string][] = [
+  ["dependent", "One reuses the other"], ["independent", "Independent accounts"], ["update", "One updates the other"],
+  ["contradiction", "They contradict"], ["unclear", "Cannot tell"], ["no_link", "No link at all"],
+];
+
+/** Ask a reader to confirm or correct one link; answers are stored apart from the report. */
+function ReviewBox({ link, reviews, onReview }: { link: GLink; reviews: Review[]; onReview: ReviewHandler }) {
+  const [mode, setMode] = useState<"idle" | "wrong" | "saving" | "saved">("idle");
+  const [label, setLabel] = useState("unclear");
+  const [note, setNote] = useState("");
+  const mine = reviews.filter((item) => (item.source === link.from && item.target === link.to)
+    || (item.source === link.to && item.target === link.from));
+  const count = (verdict: ReviewVerdict) => mine.filter((item) => item.verdict === verdict).length;
+
+  async function send(verdict: ReviewVerdict, withLabel: boolean) {
+    setMode("saving");
+    try {
+      await onReview(link, verdict, withLabel ? label : null, note.trim() || undefined);
+      setNote("");
+      setMode("saved");
+    } catch {
+      setMode("idle");
+    }
+  }
+
+  return (
+    <section className="review-box">
+      <h4>Is this link right?</h4>
+      {mine.length > 0 && (
+        <p className="review-count">{mine.length} review{mine.length === 1 ? "" : "s"}: {count("correct")} right, {count("incorrect")} wrong, {count("unsure")} unsure</p>
+      )}
+      {mode === "wrong" ? (
+        <div className="review-form">
+          <label>What is it instead?
+            <select value={label} onChange={(event) => setLabel(event.target.value)}>
+              {reviewChoices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </label>
+          <label>Note <span>optional</span>
+            <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="What the articles really show" />
+          </label>
+          <div className="review-actions">
+            <button type="button" onClick={() => void send("incorrect", true)}>Save review</button>
+            <button type="button" className="plain" onClick={() => setMode("idle")}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <div className="review-actions">
+          <button type="button" disabled={mode === "saving"} onClick={() => void send("correct", false)}>Looks right</button>
+          <button type="button" disabled={mode === "saving"} onClick={() => setMode("wrong")}>Looks wrong</button>
+          <button type="button" disabled={mode === "saving"} onClick={() => void send("unsure", false)}>Not sure</button>
+          {mode === "saved" && <span className="saved">Saved, thank you.</span>}
+        </div>
+      )}
+      <p className="review-help">Reviews never change the report. They are kept as labels for measuring accuracy.</p>
+    </section>
+  );
+}
+
+export function LinkDetail({ report, link, reviews, onReview }: {
+  report: Report; link: GLink; reviews?: Review[]; onReview?: ReviewHandler;
+}) {
   const meta = linkMeta[link.style];
   return (
     <article className="detail">
@@ -219,6 +288,7 @@ export function LinkDetail({ report, link }: { report: Report; link: GLink }) {
           {edge.evidence.length > 0 && <Quotes report={report} quotes={edge.evidence} />}
         </section>
       ))}
+      {onReview && <ReviewBox key={link.id} link={link} reviews={reviews || []} onReview={onReview} />}
     </article>
   );
 }
@@ -250,7 +320,9 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
       {source && (
         <dl className="facts">
           <div><dt>Publisher</dt><dd>{node.publisher}</dd></div>
-          <div><dt>Published</dt><dd>{formatDay(source.published_at)}{dateNote(source.date_basis)}</dd></div>
+          <div><dt>Published</dt><dd>{!source.published_at && source.archived_by
+            ? `No date stated. First archived ${formatDay(source.archived_by)}; the page may have changed since.`
+            : `${formatDay(source.published_at)}${dateNote(source.date_basis)}`}</dd></div>
           <div><dt>Claim match</dt><dd>{Math.round(source.relevance_score * 100)}%</dd></div>
           <div><dt>Author</dt><dd>{source.author || "Not stated"}</dd></div>
         </dl>

@@ -17,6 +17,7 @@ export interface GNode {
   trailId: string | null;
   trailIndex: number;
   offClaim: boolean;
+  archivedBy?: string | null;
 }
 
 /** Every reason two nodes are linked, merged into one pair. */
@@ -111,6 +112,7 @@ export function buildNodes(report: Report): GNode[] {
     date: source.published_at, dateBasis: source.date_basis, sourceKind: source.source_kind,
     trailId: report.trails[trailOf.get(source.id) ?? -1]?.id ?? null, trailIndex: trailOf.get(source.id) ?? -1,
     offClaim: source.claim_stance === "related" || source.claim_stance === "unrelated",
+    archivedBy: source.archived_by ?? null,
   }));
   const upstreamNodes: GNode[] = report.upstreams.map((upstream) => ({
     id: upstream.id, kind: "upstream", publisher: upstream.name, title: upstream.kind === "document" ? "Cited document" : upstream.kind === "outlet" ? "Credited outlet" : "Cited page",

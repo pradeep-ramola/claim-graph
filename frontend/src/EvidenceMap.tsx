@@ -79,6 +79,7 @@ export function EvidenceMap({ nodes, links, trails, earliestId, selection, focus
   }, []);
   useEffect(() => { setZoom(null); }, [nodes]);
 
+  const names = useMemo(() => new Map(nodes.map((node) => [node.id, node.publisher])), [nodes]);
   const width = Math.max(layout.width, 640);
   const height = Math.max(layout.height, 240);
   const fit = boardWidth ? Math.max(0.55, Math.min(1, (boardWidth - 14) / width)) : 1;
@@ -136,6 +137,9 @@ export function EvidenceMap({ nodes, links, trails, earliestId, selection, focus
             const selected = selection?.type === "link" && selection.id === link.id;
             return (
               <g key={link.id} className={`link ${dimmed(link) ? "dim" : ""} ${selected ? "selected" : ""}`}
+                role="button" tabIndex={0}
+                aria-label={`${linkLabel(link)}: ${names.get(link.from) || link.from} and ${names.get(link.to) || link.to}`}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect({ type: "link", id: link.id }); } }}
                 onClick={(event) => { event.stopPropagation(); onSelect({ type: "link", id: link.id }); }}>
                 <path className="link-hit" d={d} />
                 {selected && <path d={d} fill="none" stroke={meta.color} strokeOpacity="0.28" strokeWidth={meta.width + 9} strokeLinecap="round" strokeLinejoin="round" />}
@@ -187,7 +191,7 @@ export function EvidenceMap({ nodes, links, trails, earliestId, selection, focus
                       {lines(node.title, 30).map((line, index) => <tspan key={index} x="16" dy={index ? 15 : 0}>{line}</tspan>)}
                     </text>
                     <text className={`n-date ${node.date ? "" : "missing"}`} x="16" y={h - 10}>
-                      {shortDate(node.date)}{earliestId === node.id ? "" : node.dateBasis === "url" ? " · from URL" : node.dateBasis === "text" ? " · from byline" : node.dateBasis === "metadata" ? " · page date" : ""}
+                      {!node.date && node.archivedBy ? `No date · first archived ${shortDate(node.archivedBy)}` : shortDate(node.date)}{!node.date || earliestId === node.id ? "" : node.dateBasis === "url" ? " · from URL" : node.dateBasis === "text" ? " · from byline" : node.dateBasis === "metadata" ? " · page date" : ""}
                     </text>
                     {earliestId === node.id && <text className="n-tag earliest" x={NODE_W - 12} y={h - 10} textAnchor="end">earliest</text>}
                   </>

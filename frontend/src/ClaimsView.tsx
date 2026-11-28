@@ -210,6 +210,12 @@ export function ClaimsView({ report, nodes, links, selection, onSelect }: {
                         </span>
                         <span className="badge plain">{statement.basis === "model" ? "Checked by reading the article" : `${Math.round(statement.coverage * 100)}% of claim words`}</span>
                         {statement.differs_from_claim.map((note) => <span key={note} className="badge changed">Gives {note}</span>)}
+                        {statement.certainty === "hedged" && statement.hedge && <span className="badge partial">Hedged: “{statement.hedge}”</span>}
+                        {statement.attributed_to && (
+                          <span className={`badge ${statement.anonymous ? "partial" : "plain"}`}>
+                            {statement.anonymous ? "Unnamed source: " : "Credits "}{statement.attributed_to}
+                          </span>
+                        )}
                       </div>
                     </>
                   ) : report.statements === undefined ? (
