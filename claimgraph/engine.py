@@ -1,7 +1,9 @@
 import hashlib
+import inspect
 import re
 import time
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -10,6 +12,10 @@ from .models import (
     Finding, FindingStatus, InvestigationRequest, Lineage, Relation, Report, Source, SourceKind,
 )
 from .providers import Provider, ProviderError
+from .signals import (
+    ANALYSIS_VERSION, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances, earliest_on_claim,
+    infer_published_at,
+)
 from .workflow import WorkflowState
 
 
@@ -93,6 +99,48 @@ def source_kind(article: Article, claim: str) -> SourceKind:
     if host in REPORTING_DOMAINS or any(host.endswith(f".{domain}") for domain in REPORTING_DOMAINS):
         return SourceKind.reporting
     return SourceKind.reporting if article.author else SourceKind.other
+
+
+INDEX_PATH = re.compile(r"/(author|authors|tag|tags|topic|topics|hub|category|categories|section|search|people|profile)(/|$)", re.I)
+
+
+def is_index_page(article: Article, claim: str) -> bool:
+    """Section fronts, tag and author pages list many stories; they are not an account of the claim."""
+    path = urlsplit(str(article.url)).path.rstrip("/")
+    if not path or INDEX_PATH.search(path):
+        return True
+    segments = [segment for segment in path.split("/") if segment]
+    if len(segments) == 1 and not re.search(r"[\d-]", segments[0]) and len(segments[0]) <= 24:
+        # Section fronts read like "Politics – Publisher": a short label, a separator, a brand.
+        section = re.match(r"^\s*([^|–—-]{1,40}?)\s+[|–—-]\s+\S", article.title)
+        return bool(section) and len(section[1].split()) <= 3 and not (
+            claim_terms(section[1]) & claim_terms(claim))
+    return False
+
+
+CLAIM_DATE = re.compile(
+    r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b", re.I)
+MONTH_NUMBERS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+
+
+def event_time_hint(request: InvestigationRequest) -> tuple[date | None, bool]:
+    """Return (event date if known, whether the event is in the past).
+
+    A past event is one dated more than 30 days ago, or a claim that names only
+    an earlier year. Current claims keep news search, which returns fresh dates.
+    """
+    today = datetime.now(UTC).date()
+    near = request.approximate_date
+    if near is None and (found := CLAIM_DATE.search(request.claim)):
+        try:
+            near = date(int(found[3]), MONTH_NUMBERS[found[1][:3].lower()], int(found[2]))
+        except ValueError:
+            near = None
+    if near is not None:
+        return near, (today - near).days > 30
+    years = [int(y) for y in re.findall(r"\b((?:19|20)\d{2})\b", f"{request.claim} {request.context}")]
+    return None, bool(years) and min(years) < today.year
 
 
 def is_sensitive_claim(claim: str) -> bool:
@@ -236,6 +284,37 @@ def canonical(url) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/") or "/", parts.query, ""))
 
 
+GENERIC_HOST_LABELS = {"news", "www", "edition", "amp", "mobile", "beta", "blog", "blogs", "press", "media"}
+ATTRIBUTION_PHRASE = (r"(?:according\s+to|reported\s+by|reports?\s+from|first\s+reported\s+by|as\s+reported\s+by|"
+                      r"citing|cited\s+by|source:|via)")
+
+
+def publisher_label(host: str) -> str:
+    """The registrable name of a host: "halvern" for port.halvern.example, "bbc" for bbc.co.uk."""
+    labels = [label for label in host.split(".") if label]
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gov", "ac", "edu"}:
+        label = labels[-3]
+    else:
+        label = labels[-2] if len(labels) >= 2 else (labels[0] if labels else "")
+    label = re.sub(r"[^a-z0-9]+", " ", label).strip()
+    return "" if label in GENERIC_HOST_LABELS else label
+
+
+def credits_name(sentence: str, alias: str) -> bool:
+    """True when the sentence credits this name ("according to Reuters", "Reuters reported").
+
+    Naming an outlet somewhere in a sentence that credits someone else does not count:
+    "The Port of Halvern will close Terminal 3, according to Northline Wire" credits
+    Northline Wire, not the Port of Halvern.
+    """
+    name = re.escape(alias)
+    credited = re.search(ATTRIBUTION_PHRASE + r"\s+(?:the\s+|a\s+|an\s+)?(?:[\w'’.&-]+\s+){0,3}?" + name + r"(?!\w)",
+                         sentence, re.I)
+    said = re.search(r"(?<!\w)" + name + r"(?:'s)?\s+(?:first\s+|previously\s+|exclusively\s+)?"
+                     r"(?:reported|reports|said|says|confirmed|announced)\b", sentence, re.I)
+    return bool(credited or said)
+
+
 def conservative_relation(earlier: Source, later: Source, claim: str = "") -> Edge:
     """Establish dependency only from explicit, claim-relevant attribution.
 
@@ -246,7 +325,7 @@ def conservative_relation(earlier: Source, later: Source, claim: str = "") -> Ed
     url = canonical(earlier.url)
     host = (urlsplit(str(earlier.url)).hostname or "").lower().removeprefix("www.")
     aliases = set(PUBLISHER_ALIASES.get(host, set()))
-    domain_label = re.sub(r"[^a-z0-9]+", " ", host.split(".")[0]).strip()
+    domain_label = publisher_label(host)
     if len(domain_label) >= 3:
         aliases.add(domain_label)
     attribution = re.compile(
@@ -255,15 +334,23 @@ def conservative_relation(earlier: Source, later: Source, claim: str = "") -> Ed
     )
     anchors = claim_terms(claim)
     sentences = re.split(r"(?<=[.!?])\s+|\n+", later.text)
+    wire = next((label for label, domain in WIRE_DOMAINS.items()
+                 if host == domain or host.endswith(f".{domain}")), None)
+    if wire:
+        for match in WIRE_DATELINE.finditer(later.text[:4000]):
+            if match[1] == wire:
+                line_start = later.text.rfind("\n", 0, match.start()) + 1
+                line_end = later.text.find("\n", match.end())
+                line = later.text[line_start: line_end if line_end != -1 else None].strip()
+                return Edge(source=earlier.id, target=later.id, relation=Relation.dependent,
+                            rationale=f"The later article carries a ({wire}) wire dateline, so it is syndicated wire copy.",
+                            evidence=[Evidence(source_id=later.id, quote=line[:2000])])
     for sentence in sentences:
-        normalized = sentence.lower()
-        names_source = url in sentence or any(
-            re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", normalized)
-            for alias in aliases
-        )
+        by_url = url in sentence and bool(attribution.search(sentence))
+        by_name = not by_url and any(credits_name(sentence, alias) for alias in aliases)
         claim_relevant = not anchors or len(anchors & claim_terms(sentence)) >= min(2, len(anchors))
-        if names_source and attribution.search(sentence) and claim_relevant:
-            reference = "URL" if url in sentence else "publisher name"
+        if (by_url or by_name) and claim_relevant:
+            reference = "URL" if by_url else "publisher name"
             return Edge(source=earlier.id, target=later.id, relation=Relation.dependent,
                         rationale=f"Explicit claim-relevant attribution names the earlier source by {reference}.",
                         evidence=[Evidence(source_id=later.id, quote=sentence[:2000])])
@@ -416,6 +503,28 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if progress_callback:
             progress_callback(trace[-1], list(sources), list(edges))
 
+    time_hint = event_time_hint(request)
+    try:
+        search_parameters = inspect.signature(provider.search).parameters if provider else {}
+    except (TypeError, ValueError):
+        search_parameters = {}
+
+    def with_page_dates(articles: list[Article]) -> list[Article]:
+        """Replace missing or search-index dates with the page's declared publish date."""
+        if not articles or not hasattr(provider, "publication_dates"):
+            return articles
+        wanted = [str(a.url) for a in articles if a.date_basis not in ("supplied", "metadata")
+                  and canonical(a.url) not in visited]
+        try:
+            found = provider.publication_dates(wanted) if wanted else {}
+        except Exception:  # date lookup is best-effort and must never stop an investigation
+            found = {}
+        if found:
+            event("observe", f"Read publish dates from page metadata for {len(found)} of {len(wanted)} result(s).",
+                  WorkflowState.SEARCH, WorkflowState.INSPECT)
+        return [a.model_copy(update={"published_at": found[str(a.url)], "date_basis": "metadata"})
+                if str(a.url) in found else a for a in articles]
+
     def allowed_urls():
         seeded = {canonical(url) for url in request.seed_urls}
         candidates = [str(url) for url in request.seed_urls]
@@ -553,7 +662,12 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         )
                         reserve = 1 if follow_up_available and remaining_sources > 1 else 0
                         search_limit = max(1, min(3, remaining_sources - reserve))
-                        pending = provider.search(action.query, search_limit)
+                        if time_hint[1] and "past_event" in search_parameters:
+                            pending = provider.search(action.query, search_limit,
+                                                      published_near=time_hint[0], past_event=True)
+                        else:
+                            pending = provider.search(action.query, search_limit)
+                        pending = with_page_dates(pending)
                     except ProviderError as error:
                         provider_failures += 1
                         warnings.append(str(error))
@@ -579,6 +693,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                       WorkflowState.PLAN, WorkflowState.EXTRACT)
                 try:
                     pending = provider.extract(urls, request.claim)
+                    pending = with_page_dates(pending)
                 except ProviderError as error:
                     provider_failures += 1
                     warnings.append(str(error))
@@ -597,6 +712,19 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             continue
         visited.add(url)
         relevant, relevance_score, matched_terms = assess_relevance(request.claim, article)
+        if request.mode == "live" and relevant and is_index_page(article, request.claim):
+            discarded_sources.append(DiscardedSource(
+                url=article.url, title=article.title,
+                reason="Section, tag or author index page rather than an article about the claim.",
+            ))
+            event("discard_irrelevant", f"Excluded index page: {article.title[:160]}",
+                  WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+            continue
+        # Date precedence: supplied > page metadata > URL > search provider > labelled byline.
+        if article.date_basis not in ("supplied", "metadata"):
+            inferred, basis = infer_published_at(article.url, article.text)
+            if inferred and (basis == "url" or not article.published_at):
+                article = article.model_copy(update={"published_at": inferred, "date_basis": basis})
         if request.mode == "live" and not relevant:
             discarded_sources.append(DiscardedSource(
                 url=article.url,
@@ -732,7 +860,6 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             edge.rationale = "Claimed independence conflicts with an observed dependency path; human review required."
             warnings.append("A claimed independent relation conflicted with dependency grouping and was downgraded.")
     known = [source for source in sources if source.published_at]
-    earliest = min(known, key=lambda source: source.published_at).id if known else None
     unresolved = sorted({sid for edge in edges if edge.relation == Relation.unclear
                          for sid in (edge.source, edge.target)})
     if len(sources) < 2:
@@ -750,11 +877,27 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     finding = build_finding(sources, edges, len(discarded_sources), sensitive)
     answer = build_answer(request.claim, sources, edges, sensitive)
     lineages = build_lineages(sources, edges, groups)
+    if request.mode == "live" and sources:
+        counts = assess_stances(request.claim, sources, provider)
+        event("check_claim",
+              f"{counts['addresses']} of {len(sources)} source(s) address the claim itself; "
+              f"{counts['related']} only share its topic; {counts['unrelated']} are unrelated.",
+              WorkflowState.FINALIZE, WorkflowState.FINALIZE)
+        if counts["addresses"] == 0:
+            warnings.append("No retrieved source addresses the claim itself; related coverage is shown for context only.")
+    # Earliest is judged after the claim check so an off-topic article is never the origin.
+    earliest = earliest_on_claim(sources)
+    analysis = analyze(request.claim, sources, edges, warnings)
+    brief = analysis.brief
     event("stop", stop, WorkflowState.FINALIZE, WorkflowState.STORE)
     return Report(id=report_id, claim=request.claim, mode=request.mode, sources=sources, edges=edges,
                   evidence_chains=groups, lineages=lineages, earliest_available=earliest,
                   unresolved_sources=unresolved,
                   warnings=list(dict.fromkeys(warnings)), trace=trace, stop_reason=stop,
-                  summary=f"{answer.headline}. {answer.explanation} {finding.headline}. {finding.explanation}",
+                  summary=(f"{brief.headline}. {brief.lede} {answer.headline}. {answer.explanation} "
+                           f"{finding.headline}. {finding.explanation}"),
                   answer=answer, finding=finding,
-                  discarded_sources=discarded_sources)
+                  discarded_sources=discarded_sources,
+                  connections=analysis.connections, upstreams=analysis.upstreams, trails=analysis.trails,
+                  brief=brief, statements=analysis.statements, differences=analysis.differences,
+                  analysis_version=ANALYSIS_VERSION)

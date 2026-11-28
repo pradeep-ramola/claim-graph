@@ -41,11 +41,17 @@ class Article(BaseModel):
     published_at: datetime | None = None
     author: str | None = None
     links: list[HttpUrl] = Field(default_factory=list, max_length=50)
+    # Where published_at came from: search-provider metadata, caller-supplied,
+    # the page's own publish-date markup, or read from the article URL/byline.
+    # None means no date is known.
+    date_basis: Literal["provider", "supplied", "metadata", "url", "text"] | None = None
 
     @model_validator(mode="after")
     def timestamp_timezone(self):
         if self.published_at and self.published_at.tzinfo is None:
             raise ValueError("published_at must include a timezone")
+        if self.published_at and self.date_basis is None:
+            self.date_basis = "supplied"
         return self
 
 
@@ -76,6 +82,13 @@ class Source(Article):
     source_kind: SourceKind = SourceKind.other
     relevance_score: float = Field(default=1.0, ge=0, le=1)
     matched_claim_terms: list[str] = Field(default_factory=list)
+    # Does this source address the investigated claim itself? "addresses" means it
+    # reports, confirms or disputes this specific claim; "related" means same
+    # people or topic but not this claim. None = not assessed (older reports,
+    # supplied offline articles), treated as addressing the claim.
+    claim_stance: Literal["addresses", "related", "unrelated"] | None = None
+    claim_quote: str | None = None
+    stance_basis: Literal["model", "lexical"] | None = None
 
 
 class DiscardedSource(BaseModel):
@@ -113,6 +126,112 @@ class Edge(BaseModel):
     target: str
     relation: Relation
     rationale: str
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class ConnectionKind(str, Enum):
+    cites_link = "cites_link"
+    credits_outlet = "credits_outlet"
+    shared_passage = "shared_passage"
+
+
+class Connection(BaseModel):
+    """An observable, quotation-backed signal that one source reuses another.
+
+    ``source`` is a retrieved source ID or an upstream ID (``u1``...); ``target``
+    is always the retrieved source whose text shows the signal.
+    """
+
+    source: str
+    target: str
+    kind: ConnectionKind
+    strength: float = Field(ge=0, le=1)
+    directed: bool = True
+    detail: str
+    shared_words: int | None = None
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class Upstream(BaseModel):
+    """An outlet or document credited/linked by retrieved sources but not retrieved itself."""
+
+    id: str
+    name: str = Field(min_length=1, max_length=100)
+    domain: str | None = None
+    url: str | None = None
+    kind: Literal["outlet", "document", "link"] = "outlet"
+    cited_by: list[str] = Field(default_factory=list)
+
+
+class EvidenceTrail(BaseModel):
+    """Sources (and upstreams) joined by dependency edges or connection signals."""
+
+    id: str
+    name: str
+    source_ids: list[str]
+    upstream_ids: list[str] = Field(default_factory=list)
+    anchor_id: str
+    connection_count: int = 0
+
+
+class BriefPoint(BaseModel):
+    tone: Literal["info", "warn", "alert", "good", "muted"] = "info"
+    text: str
+    source_ids: list[str] = Field(default_factory=list)
+
+
+class ReportBrief(BaseModel):
+    headline: str = ""
+    lede: str = ""
+    article_count: int = 0
+    trail_count: int = 0
+    connected_count: int = 0
+    upstream_count: int = 0
+    signal_count: int = 0
+    off_claim_count: int = 0
+    claim_found: bool = True
+    points: list[BriefPoint] = Field(default_factory=list)
+
+
+class Figure(BaseModel):
+    """A quantity written in a claim or statement, such as "six months" or "$500 billion"."""
+
+    text: str = Field(min_length=1, max_length=120)
+    value: float
+    unit: str = Field(min_length=1, max_length=40)
+
+
+class ClaimStatement(BaseModel):
+    """How one retrieved source states the investigated claim, quoted exactly.
+
+    ``quote`` is always an exact substring of the source text. ``states_claim``
+    is true when the sentence carries most of the claim's terms or the model
+    verified it; otherwise the quote is only the closest sentence available.
+    """
+
+    source_id: str
+    quote: str = Field(min_length=1, max_length=2000)
+    basis: Literal["model", "lexical"] = "lexical"
+    coverage: float = Field(default=0, ge=0, le=1)
+    states_claim: bool = False
+    figures: list[Figure] = Field(default_factory=list)
+    differs_from_claim: list[str] = Field(default_factory=list)
+
+
+class ClaimDifference(BaseModel):
+    """Two sources state the claim with different figures for the same quantity.
+
+    This is an observation for the reader, not a verdict: the change may be an
+    update, a correction, or an error. Both statements are quoted exactly.
+    """
+
+    source: str
+    target: str
+    directed: bool = False
+    units: list[str] = Field(default_factory=list)
+    source_figures: list[str] = Field(default_factory=list)
+    target_figures: list[str] = Field(default_factory=list)
+    detail: str
     evidence: list[Evidence] = Field(default_factory=list)
 
 
@@ -174,3 +293,12 @@ class Report(BaseModel):
     answer: ClaimAnswer = Field(default_factory=ClaimAnswer)
     finding: Finding = Field(default_factory=Finding)
     discarded_sources: list[DiscardedSource] = Field(default_factory=list)
+    connections: list[Connection] = Field(default_factory=list)
+    upstreams: list[Upstream] = Field(default_factory=list)
+    trails: list[EvidenceTrail] = Field(default_factory=list)
+    brief: ReportBrief = Field(default_factory=ReportBrief)
+    statements: list[ClaimStatement] = Field(default_factory=list)
+    differences: list[ClaimDifference] = Field(default_factory=list)
+    # Version of the deterministic analysis (signals, trails, brief, statements)
+    # stored with the report. Older reports are re-analysed when read.
+    analysis_version: int = 0

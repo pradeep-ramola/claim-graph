@@ -590,3 +590,331 @@ def test_sensitive_claim_without_primary_source_stays_unverified_even_with_indep
     assert result.finding.status == FindingStatus.inconclusive
     assert result.finding.headline == "Sensitive allegation remains unverified"
     assert result.finding.primary_sources == 0
+
+
+def demo_request():
+    data = json.loads((Path(__file__).parents[1] / "examples/demo-wire-story.json").read_text(encoding="utf-8"))
+    return InvestigationRequest.model_validate(data)
+
+
+def test_connection_signals_carry_exact_quotes_and_collapse_repeated_reporting():
+    from claimgraph.models import ConnectionKind
+    result = investigate(demo_request())
+    texts = {source.id: source.text for source in result.sources}
+    assert result.connections
+    for connection in result.connections:
+        assert connection.evidence
+        assert all(item.quote in texts[item.source_id] for item in connection.evidence)
+    kinds = {connection.kind for connection in result.connections}
+    assert {ConnectionKind.cites_link, ConnectionKind.shared_passage} <= kinds
+    assert result.brief.article_count == 6
+    assert result.brief.trail_count == 2
+    assert result.trails[0].anchor_id == "s1"
+    assert result.trails[-1].source_ids == ["s5"]
+    assert any("no visible credit" in point.text for point in result.brief.points)
+
+
+def test_unretrieved_document_cited_twice_becomes_upstream_node():
+    result = investigate(demo_request())
+    assert len(result.upstreams) == 1
+    upstream = result.upstreams[0]
+    assert upstream.kind == "document"
+    assert upstream.cited_by == ["s4", "s6"]
+    assert upstream.id in result.trails[0].upstream_ids
+
+
+def test_publication_dates_are_read_only_from_complete_stated_dates():
+    from claimgraph.signals import infer_published_at
+    assert infer_published_at("https://a.example/2026/01/14/story", "")[1] == "url"
+    assert infer_published_at("https://a.example/2026/01/story", "")[0] is None
+    assert infer_published_at("https://a.example/story", "Updated Jan. 15, 2026\n\nBody")[0].day == 15
+    long_line = "In a speech on March 18, 2024 the chief executive described a long list of upcoming products."
+    assert infer_published_at("https://a.example/story", long_line)[0] is None
+    result = investigate(demo_request())
+    assert {source.date_basis for source in result.sources} == {"url", "text"}
+
+
+def test_wire_dateline_marks_syndicated_copy_as_dependent():
+    request = InvestigationRequest(
+        claim="City council approved the new transit budget on Tuesday.",
+        mode="offline",
+        articles=[
+            Article(url="https://apnews.com/article/transit-budget", title="Council approves transit budget",
+                    published_at="2026-03-03T10:00:00Z",
+                    text="The city council approved the new transit budget on Tuesday after a long debate."),
+            Article(url="https://local.example/2026/03/03/transit", title="Transit budget approved",
+                    published_at="2026-03-03T12:00:00Z",
+                    text="SPRINGFIELD (AP) — The city council approved the new transit budget on Tuesday."),
+        ],
+    )
+    result = investigate(request)
+    assert result.edges[0].relation == Relation.dependent
+    assert "wire dateline" in result.edges[0].rationale
+    assert result.edges[0].evidence[0].quote in result.sources[1].text
+
+
+def test_index_pages_are_discarded_in_live_mode():
+    from claimgraph.engine import is_index_page
+    claim = "Democrats won control of the House in 2026."
+    assert is_index_page(Article(url="https://mag.example/author/jane-doe/", title="Jane Doe", text="x"), claim)
+    assert is_index_page(Article(url="https://mag.example/politics/", title="Politics – Mag", text="x"), claim)
+    assert not is_index_page(Article(url="https://wire.example/report", title="Company X considers job cuts", text="x"), claim)
+
+
+def test_saved_reports_without_signals_are_enriched_on_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(tmp_path / "db.sqlite3"))
+    monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
+    with TestClient(app) as client:
+        report = investigate(demo_request())
+        legacy = report.model_copy(update={"connections": [], "upstreams": [], "trails": [], "brief": type(report.brief)()})
+        client.app.state.store.save(legacy)
+        loaded = client.get(f"/v1/investigations/{report.id}").json()
+    assert loaded["brief"]["trail_count"] == 2
+    assert loaded["connections"]
+
+
+def test_page_metadata_dates_are_parsed_from_common_markup():
+    from claimgraph.pagedates import parse_published_meta
+    og = '<head><meta property="article:published_time" content="2024-03-18T01:15:34Z"></head>'
+    assert parse_published_meta(og).isoformat().startswith("2024-03-18T01:15:34")
+    ld = '<script type="application/ld+json">{"@graph":[{"@type":"NewsArticle","datePublished":"2026-11-03T22:19:02-05:00"}]}</script>'
+    assert parse_published_meta(ld).year == 2026
+    human = '<meta name="publisheddate" content="March 22, 2024, 1:30 PM EST">'
+    assert parse_published_meta(human).day == 22
+    timetag = '<time itemprop="datePublished" datetime="2025-08-07">Aug 7</time>'
+    assert parse_published_meta(timetag).month == 8
+    assert parse_published_meta('<meta property="article:published_time" content="2999-01-01">') is None
+    assert parse_published_meta("<p>No dates here</p>") is None
+
+
+def test_page_date_lookup_refuses_unsafe_targets():
+    from claimgraph.pagedates import fetch_many, is_public_https
+    for url in ("http://example.com/", "https://127.0.0.1/", "https://localhost/a",
+                "https://10.0.0.5/", "https://169.254.169.254/latest", "https://user:pw@example.com/",
+                "https://example.com:8443/"):
+        assert not is_public_https(url), url
+    assert fetch_many(["https://example.com/a"]) == {}  # disabled by CLAIMGRAPH_FETCH_DATES=0
+
+
+def test_more_stated_date_formats_are_recognized():
+    from claimgraph.signals import infer_published_at
+    assert infer_published_at("https://a.example/a", "13 November 2026 · 6 min read\n\n# Title")[0].day == 13
+    assert infer_published_at("https://a.example/v", "6,720 views\nPosted: 2024-03-19\nBody")[0].day == 19
+    assert infer_published_at("https://a.example/news/20240318-launch", "")[1] == "url"
+    assert infer_published_at("https://finance.example/news/story-125101053.html", "")[0] is None
+
+
+def test_engine_prefers_page_metadata_date_over_search_index_date():
+    from datetime import UTC, datetime
+    crawl = datetime(2026, 10, 21, tzinfo=UTC)
+    real = datetime(2024, 3, 18, 1, 15, tzinfo=UTC)
+
+    class DatedSearch(BadClassifier):
+        def search(self, query, limit):
+            return [
+                Article(url="https://one.example/nvidia-blackwell", title="Nvidia Blackwell B200 announced",
+                        text="Nvidia announced the Blackwell B200 GPU at GTC.", published_at=crawl, date_basis="provider"),
+                Article(url="https://two.example/nvidia-b200", title="Nvidia B200 Blackwell GPU",
+                        text="The Blackwell B200 GPU was announced by Nvidia.", published_at=crawl, date_basis="provider"),
+            ]
+
+        def publication_dates(self, urls):
+            return {"https://one.example/nvidia-blackwell": real}
+
+    request = InvestigationRequest(claim="Nvidia announced the Blackwell B200 GPU.", mode="live",
+                                   max_sources=2, max_searches=1, max_extractions=0, max_steps=2)
+    result = investigate(request, DatedSearch())
+    first = next(source for source in result.sources if "one.example" in str(source.url))
+    second = next(source for source in result.sources if "two.example" in str(source.url))
+    assert first.published_at == real and first.date_basis == "metadata"
+    assert second.date_basis == "provider"
+    assert result.earliest_available == first.id
+    assert any("page metadata" in event.detail for event in result.trace)
+
+
+def test_past_events_use_dated_general_search_and_current_ones_use_news():
+    from datetime import date
+    from claimgraph.engine import event_time_hint
+    past = InvestigationRequest(claim="The bridge collapsed on March 26, 2024 after a ship strike.", mode="live")
+    assert event_time_hint(past) == (date(2024, 3, 26), True)
+    assert event_time_hint(InvestigationRequest(claim="Democrats won control of the House this week.", mode="live")) == (None, False)
+
+    class WindowedSearch(BadClassifier):
+        calls = []
+
+        def search(self, query, limit, published_near=None, past_event=False):
+            self.calls.append((published_near, past_event))
+            return []
+
+    provider = WindowedSearch()
+    investigate(InvestigationRequest(claim=past.claim, mode="live", max_searches=1, max_extractions=0, max_steps=1), provider)
+    assert provider.calls == [(date(2024, 3, 26), True)]
+
+
+def test_topic_only_sources_do_not_produce_a_claim_summary():
+    class TopicOnly(BadClassifier):
+        def search(self, query, limit):
+            return [
+                Article(url="https://one.example/apple-netflix-stocks", title="Apple near a record, Netflix down",
+                        text="Apple stock is near a record while Netflix shares are down by half this year."),
+                Article(url="https://two.example/apple-netflix-stocks", title="Apple Netflix stock picks",
+                        text="Apple stock is near a record while Netflix shares are down by half this year, analysts said."),
+            ]
+
+        def claim_stance(self, claim, source):
+            return "related", None
+
+    request = InvestigationRequest(claim="Apple is acquiring Netflix for $500 billion.", mode="live",
+                                   max_sources=2, max_searches=1, max_extractions=0, max_steps=2)
+    result = investigate(request, TopicOnly())
+    assert {s.claim_stance for s in result.sources} == {"related"}
+    assert result.brief.claim_found is False
+    assert result.brief.article_count == 0 and result.brief.off_claim_count == 2
+    assert result.brief.headline == "None of the 2 articles found reports this claim"
+    assert any(event.action == "check_claim" for event in result.trace)
+
+
+def test_claim_check_requires_a_real_sentence_and_counts_only_addressing_sources():
+    from claimgraph.signals import assess_stances
+
+    class Checker:
+        def claim_stance(self, claim, source):
+            if source.id == "s1":
+                return "addresses", "Cargo bookings will be redirected to Terminals 1 and 4 during the works"
+            if source.id == "s2":
+                return "addresses", "Invented sentence that is not in the article."
+            return "unrelated", None
+
+    result = investigate(demo_request())
+    counts = assess_stances(result.claim, result.sources, Checker())
+    by_id = {s.id: s for s in result.sources}
+    assert by_id["s1"].claim_stance == "addresses" and by_id["s1"].claim_quote in by_id["s1"].text
+    assert by_id["s2"].claim_stance == "related"  # fabricated quote is downgraded
+    assert counts == {"addresses": 1, "related": 1, "unrelated": 4}
+
+
+def test_lexical_fallback_separates_reports_from_topic_mentions():
+    from claimgraph.signals import lexical_stance
+    claim = "Apple is acquiring Netflix for $500 billion."
+    report = Article(url="https://a.example/x", title="t", text="Apple is acquiring Netflix for $500 billion, the companies said.")
+    topic = Article(url="https://b.example/x", title="t", text="Apple shares rose. Netflix fell after earnings on Tuesday.")
+    make = lambda a, i: Source(**a.model_dump(), id=i, content_hash="h")
+    from claimgraph.models import Source
+    assert lexical_stance(claim, make(report, "s1"))[0] == "addresses"
+    assert lexical_stance(claim, make(topic, "s2"))[0] != "addresses"
+
+
+def test_claim_statements_quote_each_source_and_flag_a_changed_figure():
+    result = investigate(demo_request())
+    texts = {source.id: source.text for source in result.sources}
+    statements = {statement.source_id: statement for statement in result.statements}
+    assert set(statements) == {"s1", "s2", "s3", "s4", "s6"}  # the dockworkers story never states the claim
+    assert all(statement.quote in texts[statement.source_id] for statement in result.statements)
+    assert all(statements[i].states_claim for i in ("s1", "s2", "s3", "s4"))
+    assert [figure.text for figure in statements["s1"].figures][0] == "six months"
+    assert statements["s6"].differs_from_claim == ["eight months (the claim says six months)"]
+    assert len(result.differences) == 1
+    difference = result.differences[0]
+    assert (difference.source, difference.target, difference.directed) == ("s1", "s6", True)
+    assert (difference.source_figures, difference.target_figures) == (["six months"], ["eight months"])
+    assert all(item.quote in texts[item.source_id] for item in difference.evidence)
+    assert any("eight months" in point.text for point in result.brief.points)
+    assert result.brief.trail_count == 2  # a figure difference never merges trails
+
+
+def test_figures_skip_years_dates_labels_versions_and_times():
+    from claimgraph.statements import figures
+    found = figures("Terminal 3 will close for six months from March 2, 2026; GPT-5 and B200 shipped in 2024 "
+                    "to 8.5 million users, a 12% rise worth $1.2 billion.")
+    assert [(f.value, f.unit) for f in found] == [(6, "month"), (8.5e6, "user"), (12, "percent"), (1.2e9, "usd")]
+    found = figures("Over 5,000 employees; Terminals 1 and 4 during the works; a six-month closure; 12 per cent; "
+                    "at 7:30 p.m. on the 19th; Windows 11 users; 14 January 2026; 11 big announcements.")
+    assert [(f.value, f.unit) for f in found] == [(5000, "employee"), (6, "month"), (12, "percent")]
+
+
+def test_classified_links_are_not_called_unconnected():
+    class OnePairIndependent(BadClassifier):
+        def classify(self, claim, earlier, later):
+            if (earlier.id, later.id) == ("s1", "s2"):
+                return Edge(source="s1", target="s2", relation=Relation.independent,
+                            rationale="Each cites different primary records.",
+                            evidence=[Evidence(source_id=s.id, quote=s.text) for s in (earlier, later)])
+            return Edge(source=earlier.id, target=later.id, relation=Relation.unclear, rationale="No link.")
+
+    claim = "The Key Bridge collapsed after a ship strike."
+    request = InvestigationRequest(claim=claim, mode="live", max_sources=3, max_searches=1, max_extractions=0,
+                                   max_steps=1, articles=[
+        Article(url="https://a.example/bridge", title="Key Bridge collapse",
+                text="The Key Bridge collapsed after a ship strike, according to state police records."),
+        Article(url="https://b.example/bridge", title="Key Bridge collapse",
+                text="The Key Bridge collapsed after a ship strike, port officials said in an interview."),
+        Article(url="https://c.example/bridge", title="Key Bridge collapse",
+                text="The Key Bridge collapsed after a ship strike."),
+    ])
+    brief = investigate(request, OnePairIndependent()).brief
+    assert brief.trail_count == 3
+    assert "1 classified relationship connects what they report" in brief.lede
+    assert any(point.text.startswith("1 pair of sources shows separate") for point in brief.points)
+    unconnected = [point for point in brief.points if point.text.startswith("Not connected")]
+    assert len(unconnected) == 1 and unconnected[0].source_ids == ["s3"]
+
+
+def test_off_topic_sources_never_count_as_earliest():
+    from datetime import UTC, datetime
+
+    class Mixed(BadClassifier):
+        def search(self, query, limit):
+            return [
+                Article(url="https://old.example/apple-netflix-stocks", title="Apple and Netflix stocks",
+                        text="Apple and Netflix shares moved on Tuesday as markets fell.",
+                        published_at=datetime(2025, 1, 1, tzinfo=UTC)),
+                Article(url="https://new.example/apple-buys-netflix", title="Apple is acquiring Netflix",
+                        text="Apple is acquiring Netflix for $500 billion, the companies said.",
+                        published_at=datetime(2026, 1, 1, tzinfo=UTC)),
+            ]
+
+        def claim_stance(self, claim, source):
+            if "new.example" in str(source.url):
+                return "addresses", "Apple is acquiring Netflix for $500 billion, the companies said."
+            return "related", None
+
+    request = InvestigationRequest(claim="Apple is acquiring Netflix for $500 billion.", mode="live",
+                                   max_sources=2, max_searches=1, max_extractions=0, max_steps=2)
+    result = investigate(request, Mixed())
+    on_claim = next(source for source in result.sources if "new.example" in str(source.url))
+    assert result.earliest_available == on_claim.id
+    statement = next(s for s in result.statements if s.source_id == on_claim.id)
+    assert statement.basis == "model" and statement.states_claim
+
+
+def test_reports_from_an_older_analysis_are_reanalysed_on_read(tmp_path, monkeypatch):
+    from claimgraph.signals import ANALYSIS_VERSION
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(tmp_path / "db.sqlite3"))
+    monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
+    with TestClient(app) as client:
+        report = investigate(demo_request())
+        old = report.model_copy(update={"statements": [], "differences": [], "analysis_version": 0})
+        client.app.state.store.save(old)
+        loaded = client.get(f"/v1/investigations/{report.id}").json()
+        graph = client.get(f"/v1/investigations/{report.id}/graph").json()
+        stored = client.app.state.store.get(report.id)
+    assert loaded["analysis_version"] == ANALYSIS_VERSION == stored.analysis_version
+    assert len(loaded["statements"]) == 5 and len(loaded["differences"]) == 1
+    assert graph["differences"][0]["target"] == "s6"
+    assert {"upstreams", "connections", "trails", "statements"} <= set(graph)
+
+
+def test_a_sentence_that_credits_another_outlet_is_not_attribution_to_a_named_one():
+    from claimgraph.engine import conservative_relation
+    from claimgraph.models import Source
+    claim = "The Port of Halvern will close Terminal 3 for six months."
+    port = Source(id="s1", content_hash="a", url="https://port.halvern.example/news/terminal-3", title="Terminal 3",
+                  text="The Port of Halvern will close Terminal 3 for six months.")
+
+    def later(text):
+        return Source(id="s2", content_hash="b", url="https://ledger.example/story", title="Story", text=text)
+
+    credits_other = later("The Port of Halvern will close Terminal 3 for six months, according to Northline Wire.")
+    assert conservative_relation(port, credits_other, claim).relation == Relation.unclear
+    credits_port = later("According to the Port of Halvern, Terminal 3 will close for six months.")
+    assert conservative_relation(port, credits_port, claim).relation == Relation.dependent

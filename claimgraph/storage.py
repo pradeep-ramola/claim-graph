@@ -19,6 +19,10 @@ class Store:
         with self.connect() as db:
             db.execute("INSERT INTO reports(id, body) VALUES (?, ?)", (report.id, report.model_dump_json()))
 
+    def update(self, report: Report):
+        with self.connect() as db:
+            db.execute("UPDATE reports SET body=? WHERE id=?", (report.model_dump_json(), report.id))
+
     def get(self, identifier: str):
         with self.connect() as db:
             row = db.execute("SELECT body FROM reports WHERE id=?", (identifier,)).fetchone()

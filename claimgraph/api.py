@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
 from .engine import build_answer, investigate
+from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at
 from .models import InvestigationRequest, Report
 from .providers import LiveProvider, ProviderError
 from .storage import Store
@@ -196,6 +197,33 @@ def find(identifier: UUID, request: Request):
         report.answer = build_answer(
             report.claim, report.sources, report.edges, report.finding.sensitive_claim
         )
+    # Reports saved by an older analysis are re-analysed at read time from their
+    # stored article text, so history gains the same graph layers (signals,
+    # trails, claim statements, figure differences). Live reports saved before
+    # the claim check get it once. The refreshed report is stored.
+    needs_stance = report.mode == "live" and any(s.claim_stance is None for s in report.sources)
+    stale = not report.brief.headline or report.analysis_version < ANALYSIS_VERSION
+    if report.sources and (stale or needs_stance):
+        if needs_stance:
+            try:
+                provider = LiveProvider()
+            except ProviderError:
+                provider = None
+            assess_stances(report.claim, report.sources, provider)
+        for source in report.sources:
+            if not source.published_at:
+                inferred, basis = infer_published_at(source.url, source.text)
+                if inferred:
+                    source.published_at, source.date_basis = inferred, basis
+        report.earliest_available = earliest_on_claim(report.sources)
+        analysis = analyze(report.claim, report.sources, report.edges, report.warnings)
+        report.connections, report.upstreams, report.trails = analysis.connections, analysis.upstreams, analysis.trails
+        report.brief, report.statements, report.differences = analysis.brief, analysis.statements, analysis.differences
+        report.analysis_version = ANALYSIS_VERSION
+        try:
+            request.app.state.store.update(report)
+        except Exception:  # serving the enriched report matters more than caching it
+            pass
     return report
 
 
@@ -217,4 +245,10 @@ def graph(identifier: UUID, request: Request):
             } for source in report.sources],
             "edges": [e.model_dump(mode="json") for e in report.edges],
             "lineages": [lineage.model_dump(mode="json") for lineage in report.lineages],
+            # Links between the sources' statements of the claim, beyond classified edges.
+            "upstreams": [u.model_dump(mode="json") for u in report.upstreams],
+            "connections": [c.model_dump(mode="json") for c in report.connections],
+            "trails": [t.model_dump(mode="json") for t in report.trails],
+            "statements": [s.model_dump(mode="json") for s in report.statements],
+            "differences": [d.model_dump(mode="json") for d in report.differences],
             "direction": "earlier_or_first_observed_source_to_later_or_next_observed_source"}

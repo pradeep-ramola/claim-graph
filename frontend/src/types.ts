@@ -7,6 +7,7 @@ export interface Article {
   published_at: string | null;
   author: string | null;
   links: string[];
+  date_basis?: "provider" | "supplied" | "metadata" | "url" | "text" | null;
 }
 export interface Source extends Article {
   id: string;
@@ -14,6 +15,9 @@ export interface Source extends Article {
   source_kind: "primary" | "reporting" | "reference" | "other";
   relevance_score: number;
   matched_claim_terms: string[];
+  claim_stance?: "addresses" | "related" | "unrelated" | null;
+  claim_quote?: string | null;
+  stance_basis?: "model" | "lexical" | null;
 }
 
 export interface DiscardedSource {
@@ -62,6 +66,85 @@ export interface Lineage {
   unresolved_relationships: number;
 }
 
+export type ConnectionKind = "cites_link" | "credits_outlet" | "shared_passage";
+
+export interface Connection {
+  source: string;
+  target: string;
+  kind: ConnectionKind;
+  strength: number;
+  directed: boolean;
+  detail: string;
+  shared_words: number | null;
+  evidence: Evidence[];
+}
+
+export interface Upstream {
+  id: string;
+  name: string;
+  domain: string | null;
+  url: string | null;
+  kind: "outlet" | "document" | "link";
+  cited_by: string[];
+}
+
+export interface EvidenceTrail {
+  id: string;
+  name: string;
+  source_ids: string[];
+  upstream_ids: string[];
+  anchor_id: string;
+  connection_count: number;
+}
+
+export interface Figure {
+  text: string;
+  value: number;
+  unit: string;
+}
+
+/** How one source states the claim: an exact sentence from its text. */
+export interface ClaimStatement {
+  source_id: string;
+  quote: string;
+  basis: "model" | "lexical";
+  coverage: number;
+  states_claim: boolean;
+  figures: Figure[];
+  differs_from_claim: string[];
+}
+
+/** Two sources state the claim with different figures for the same quantity. */
+export interface ClaimDifference {
+  source: string;
+  target: string;
+  directed: boolean;
+  units: string[];
+  source_figures: string[];
+  target_figures: string[];
+  detail: string;
+  evidence: Evidence[];
+}
+
+export interface BriefPoint {
+  tone: "info" | "warn" | "alert" | "good" | "muted";
+  text: string;
+  source_ids: string[];
+}
+
+export interface ReportBrief {
+  headline: string;
+  lede: string;
+  article_count: number;
+  trail_count: number;
+  connected_count: number;
+  upstream_count: number;
+  signal_count: number;
+  off_claim_count?: number;
+  claim_found?: boolean;
+  points: BriefPoint[];
+}
+
 export interface TraceEvent {
   action: string;
   detail: string;
@@ -89,6 +172,13 @@ export interface Report {
   answer: ClaimAnswer;
   finding: Finding;
   discarded_sources: DiscardedSource[];
+  connections: Connection[];
+  upstreams: Upstream[];
+  trails: EvidenceTrail[];
+  brief: ReportBrief;
+  statements?: ClaimStatement[];
+  differences?: ClaimDifference[];
+  analysis_version?: number;
 }
 
 export interface InvestigationInput {
@@ -96,7 +186,8 @@ export interface InvestigationInput {
   context?: string;
   approximate_date?: string;
   seed_urls?: string[];
-  mode: "live";
+  mode: "live" | "offline";
+  articles?: Array<Omit<Article, "date_basis" | "links" | "published_at" | "author"> & Partial<Article>>;
   max_sources: number;
   max_searches: number;
   max_extractions: number;

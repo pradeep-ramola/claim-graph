@@ -29,6 +29,12 @@ When the same claim appears across many outlets, article count alone does not es
 | FastAPI and graph JSON endpoints | Implemented |
 | Human-labelled real-news evaluation | Planned |
 | Configurable React lineage workbench | Implemented |
+| Deterministic connection signals (links, outlet credits, wire datelines, copied passages) | Implemented |
+| Unretrieved upstream nodes, evidence trails, and plain-language brief | Implemented |
+| Claim statements: the exact sentence in which each source states the claim | Implemented |
+| Figure differences between statements ("six months" vs "eight months") | Implemented |
+| Routed, labelled evidence map and side-by-side Claims view | Implemented |
+| Publication dates from page metadata, article URL, or labelled byline | Implemented |
 
 ## Agent workflow
 
@@ -55,6 +61,53 @@ Persist an evidence-backed report and audit trace
 ```
 
 Each planning decision depends on the accumulated sources, relationships, discovered URLs, trace, and remaining budgets. The LLM may propose only schema-validated actions, extraction is limited to URLs supplied by the user or observed in retrieved evidence, and a conservative deterministic policy takes over if planning fails.
+
+## Connection signals and evidence trails
+
+The five relationship labels need the BullsAI classifier. Alongside them, `claimgraph/signals.py`
+records **observable reuse** that works with or without the model, and every signal carries
+quotations that are exact substrings of the retrieved text:
+
+- `cites_link`: an article's body text hyperlinks another source (navigation menus are ignored).
+- `credits_outlet`: an attribution sentence names an outlet ("according to Reuters") or the article carries a wire dateline such as `(AP) —`.
+- `shared_passage`: two articles from different sites contain the same run of 14+ words verbatim.
+
+Outlets or documents that retrieved articles credit or link, but that were not retrieved
+themselves, become **upstream** nodes. Sources joined by dependency edges or signals form an
+**evidence trail**; the report's `brief` states how many trails the articles collapse to
+(for example "6 articles trace back to 2 evidence trails"), flags copying without credit,
+and names what remains unconnected. Signals never establish independence or truth.
+
+## Links between claims
+
+`claimgraph/statements.py` implements the proposal's `extract_claims` and `compare_claims`
+steps without the model, so they also work offline:
+
+- **Claim statements.** For every source, the report keeps the sentence in which it states the
+  claim, copied exactly from the retrieved text (or the model's verified quotation in live mode).
+  A statement that carries at least 75% of the claim's terms is marked as stating the claim;
+  weaker matches are shown only as the closest sentence.
+- **Figure differences.** When two statements give different figures for the same quantity,
+  for example "six months" and "eight months", the report records a `differences` entry that
+  quotes both. Years, days of the month, versions and labels such as "Terminal 3" are not
+  treated as figures. A difference is an observation, not a verdict: it may be an update, a
+  correction or an error, and it never merges evidence trails.
+
+Classified relationships (`independent`, `update`, `contradiction`) also link accounts that do
+not share an origin, so the brief no longer calls such sources "unconnected". The earliest dated
+source is chosen only among sources that address the claim.
+
+In the UI, every line on the **Map** names its link ("copies 31 words", "independent ✓",
+"six → eight months") and is routed through the gaps between cards so it never crosses one. The
+**Claims** tab lines up each source's sentence with its figures highlighted, joins linked statements
+with arcs, and lists each link from that source's side ("Repeats 31 words from …",
+"Differs from …: six → eight months"). Selecting a line, arc or link opens its quoted evidence.
+
+Saved reports from an older analysis are re-analysed automatically when read (tracked by the
+report's `analysis_version`), so history gains signals, statements and differences.
+
+Try it without provider keys: in the UI choose **Run the sample story**, or post
+`examples/demo-wire-story.json` (fictional outlets) to `/v1/investigations`.
 
 ## Relationship labels
 
@@ -92,7 +145,7 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. The workbench provides claim entry, configurable investigation limits, recent reports, a directed lineage graph, relationship evidence, warnings, agent trace, and JSON export.
+Open http://127.0.0.1:5173. The workbench provides claim entry, a credential-free sample story, recent reports, a summary of how many evidence trails the coverage reduces to, a layered evidence map with a label on every link (hover to trace connections, select to read quoted evidence), a Claims view comparing how each source states the claim, a publication timeline, an evidence list, the agent trace, a copyable Markdown summary, and JSON export.
 
 By default the UI calls `http://127.0.0.1:8000`. Change the API URL at runtime through **API settings**, or copy `frontend/.env.example` to `frontend/.env.local` and set:
 
@@ -151,7 +204,16 @@ Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
   -Method Post -ContentType application/json -Body $payload
 ```
 
-Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. The planner can send seed URLs and links discovered in retrieved sources to Tavily Extract. It cannot invent extraction targets, and ClaimGraph never directly fetches arbitrary URLs.
+Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. The planner can send seed URLs and links discovered in retrieved sources to Tavily Extract. It cannot invent extraction targets, and ClaimGraph never fetches article content itself.
+
+**Publication dates.** Tavily returns article text without the page's HTML metadata, where most news
+sites record when a story was published. For URLs that Tavily already returned, ClaimGraph makes one
+guarded request to read only that publish-date tag (`article:published_time`, JSON-LD `datePublished`,
+and similar): HTTPS only, public IP addresses only (no localhost or private networks), at most two
+re-validated redirects, a 5-second timeout and a 256 KB read cap; nothing else from the page is kept.
+Sites that refuse automated requests (AP does) keep "No date stated". Date precedence is
+supplied → page metadata → URL → search index → labelled byline, and the UI shows which one was used.
+Set `CLAIMGRAPH_FETCH_DATES=0` to disable these requests entirely.
 
 ## API
 
@@ -162,7 +224,7 @@ Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), an
 | `POST` | `/v1/investigations` | Run and persist an investigation |
 | `GET` | `/v1/investigations?limit=20&offset=0` | Paginated report identifiers |
 | `GET` | `/v1/investigations/{id}` | Complete report |
-| `GET` | `/v1/investigations/{id}/graph` | Nodes and annotated relationship edges |
+| `GET` | `/v1/investigations/{id}/graph` | Nodes, annotated relationship edges, connection signals, upstreams, trails, claim statements and figure differences |
 
 Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Authorization: Bearer <token>` to investigation endpoints. The current shared-token and shared-store design is intended for a local team prototype, not a multi-tenant deployment.
 
@@ -213,7 +275,7 @@ request. Never display `.env` or provider keys during the demo.
 | Live end-to-end run | `examples/checkpoint-live.json`, the saved report summary, and its Trace tab |
 | Two or more called and tested tools | `plan_action`, `search`, `extract`, and `compare` events in the trace; provider/planner/engine tests in `tests/test_claimgraph.py` |
 | Workflow graph in code | `claimgraph/workflow.py` or `GET /v1/workflow` |
-| At least 10 tests | `python -m pytest -q` (currently 20 passing tests) |
+| At least 10 tests | `python -m pytest -q` (currently 54 passing tests) |
 | Setup from repository | The PowerShell commands in **Run locally**, followed by `/health` |
 | Clean repository | `.env`, virtual environments, caches, SQLite files, `node_modules`, and build output are covered by `.gitignore`; no notebook is required |
 

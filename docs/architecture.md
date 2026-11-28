@@ -10,7 +10,7 @@ This document specifies the proposed architecture and its operating rules. Limit
 
 | Name | What it does, in one sentence | What it reads | What it writes |
 |---|---|---|---|
-| React/Vite workbench — user entry point | Accepts claims and budgets and displays named lineage lanes, source graphs, quotations, warnings, and traces. | User input; health/report/list/graph responses | Request messages, browser view state, connection settings |
+| React/Vite workbench — user entry point | Accepts claims and budgets and displays named lineage lanes, labelled source graphs, each source's claim statement and figure differences, quotations, warnings, and traces. | User input; health/report/list/graph responses | Request messages, browser view state, connection settings |
 | FastAPI HTTP API | Validates requests, applies authentication and CORS, and routes investigation and report operations. | Request JSON, path/query/header fields, configuration | HTTP responses and request audit events |
 | ClaimGraph bounded agent | Chooses search, extraction, comparison, recovery, and stopping actions within controller-owned limits. | Validated request, source evidence, counters, planner output | Request working state, graph, warnings, decision events |
 | Run-investigation tool | Coordinates one bounded investigation and saves its final validated report. | Investigation request and provider adapters | One report and its bounded trace |
@@ -49,7 +49,7 @@ This document specifies the proposed architecture and its operating rules. Limit
 | Data source | Format | Means of access | Access boundary |
 |---|---|---|---|
 | User request | Pydantic-validated JSON; supplied article bodies are UTF-8 text | Workbench → `POST /v1/investigations` | Claim 10–1,500 characters; context ≤2,000; ≤5 seed URLs; ≤20 supplied articles; each article ≤50,000 characters |
-| Public news and primary pages | HTML/content normalized to text or Markdown | Tavily only; backend does not directly fetch submitted URLs | Accessible full text only; snippet-only results cannot support edges |
+| Public news and primary pages | HTML/content normalized to text or Markdown | Tavily for content; backend does not fetch submitted URLs. For URLs Tavily already returned, one guarded request reads only the publish-date metadata (HTTPS, public IPs, re-validated redirects, 5 s, 256 KB; `CLAIMGRAPH_FETCH_DATES=0` disables) | Accessible full text only; snippet-only results cannot support edges |
 | Tavily Search results | HTTPS JSON: title, URL, optional date, raw text | `https://api.tavily.com/search` | Response schema, candidate cap, public-URL checks, text-size cap |
 | Tavily Extract results | HTTPS JSON: URL, metadata, extracted Markdown | `https://api.tavily.com/extract` | ≤5 supplied/discovered URLs per call; failed/inaccessible pages remain unresolved |
 | Planner/classifier responses | HTTPS JSON parsed into action/edge schemas | BullsAI chat-completion adapter | Untrusted proposals; controller validates authority and evidence |

@@ -9,7 +9,7 @@ const stages = [
   { key: "retrieve", label: "Retrieve", actions: ["search", "extract"] },
   { key: "inspect", label: "Inspect", actions: ["inspect", "discard_irrelevant", "deduplicate"] },
   { key: "compare", label: "Compare", actions: ["compare", "repair_edge", "validate_edge", "fallback_edge", "recover"] },
-  { key: "finalize", label: "Finalize", actions: ["stop"] },
+  { key: "finalize", label: "Finalize", actions: ["check_claim", "stop"] },
 ];
 
 const relationLabels: Record<Relation, string> = {
@@ -42,6 +42,7 @@ function stageMessage(job: InvestigationJob) {
     validate_edge: "Verifying a relationship",
     fallback_edge: "Recording an unresolved comparison without another provider call",
     recover: "Preserving uncertainty safely",
+    check_claim: "Checking which sources address the claim itself",
     stop: "Building the final report",
   };
   return messages[action] || "Following the evidence trail";

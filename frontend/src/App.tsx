@@ -1,35 +1,25 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowUpRight, CheckCircle2, Clock3, Download, FileSearch2,
-  Gauge, GitBranch, History, LoaderCircle, Network, Play, RefreshCw, Settings2,
-  ShieldCheck, Sparkles, Unplug,
+  Activity, AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardCopy, Download, FlaskConical, History,
+  LoaderCircle, Play, X, RefreshCw, Rows3, Settings2, ShieldCheck, TextQuote, Unplug, Waypoints,
 } from "lucide-react";
 import { ApiError, claimGraphApi, initialSettings, saveSettings } from "./api";
+import { ClaimsView } from "./ClaimsView";
+import { EvidenceMap, Selection } from "./EvidenceMap";
+import { buildLinks, buildNodes, linkMeta, readable } from "./graphModel";
 import { InvestigationProgress } from "./InvestigationProgress";
-import { LineageGraph } from "./LineageGraph";
-import type { ApiSettings, ClaimAnswer, Edge, Finding, InvestigationInput, InvestigationJob, Lineage, Relation, Report, ReportListItem, Source } from "./types";
+import { BriefPanel, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
+import sample from "../../examples/demo-wire-story.json";
+import type { ApiSettings, InvestigationInput, InvestigationJob, Report, ReportListItem } from "./types";
 
-type Tab = "graph" | "evidence" | "trace";
+type Tab = "map" | "claims" | "timeline" | "evidence" | "trace";
 type Connection = "checking" | "online" | "offline" | "unconfigured";
 
-const relationLabels: Record<Relation, string> = {
-  dependent: "Dependent",
-  independent: "Independent",
-  update: "Update",
-  contradiction: "Contradiction",
-  unclear: "Unclear",
-};
-
-function formatDate(value: string | null | undefined) {
-  if (!value) return "Not established";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
-}
-function formatPublicationDate(value: string | null | undefined) {
-  if (!value) return "Not supplied by retrieved source";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value));
-}
 function compactId(value: string) {
-  return `${value.slice(0, 8)}…${value.slice(-4)}`;
+  return `${value.slice(0, 6)}…${value.slice(-4)}`;
+}
+function formatStamp(value: string) {
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 function downloadReport(report: Report) {
@@ -46,41 +36,41 @@ export function App() {
   const [settings, setSettings] = useState<ApiSettings>(() => initialSettings());
   const [draftSettings, setDraftSettings] = useState<ApiSettings>(() => initialSettings());
   const [connection, setConnection] = useState<Connection>("checking");
-  const [liveConfigured, setLiveConfigured] = useState(false);
   const [history, setHistory] = useState<ReportListItem[]>([]);
   const [report, setReport] = useState<Report | null>(null);
-  const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
-  const [selectedSource, setSelectedSource] = useState<Source | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>("graph");
+  const [selection, setSelection] = useState<Selection>(null);
+  const [activePoint, setActivePoint] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>("map");
   const [loading, setLoading] = useState(false);
   const [job, setJob] = useState<InvestigationJob | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const [claim, setClaim] = useState("");
   const [context, setContext] = useState("");
   const [seedUrls, setSeedUrls] = useState("");
   const [approximateDate, setApproximateDate] = useState("");
-  const [maxSources, setMaxSources] = useState(5);
-  const [maxSearches, setMaxSearches] = useState(2);
-  const [maxExtractions, setMaxExtractions] = useState(2);
-  const [maxSteps, setMaxSteps] = useState(6);
+  // Balanced defaults: 3 searches x up to 3 results fill 8 source slots, 3 link
+  // follows chase originals, and 8 steps cover both with room for a recovery.
+  const [maxSources, setMaxSources] = useState(8);
+  const [maxSearches, setMaxSearches] = useState(3);
+  const [maxExtractions, setMaxExtractions] = useState(3);
+  const [maxSteps, setMaxSteps] = useState(8);
+  const [maxSeconds, setMaxSeconds] = useState(120);
 
   const refreshConnection = useCallback(async (activeSettings = settings) => {
     setConnection("checking");
     try {
       const health = await claimGraphApi.health(activeSettings);
-      setLiveConfigured(health.live_configured);
       setConnection(health.live_configured ? "online" : "unconfigured");
       try {
-        const recent = await claimGraphApi.reports(activeSettings);
-        setHistory(recent.items);
+        setHistory((await claimGraphApi.reports(activeSettings)).items);
       } catch {
         setHistory([]);
       }
     } catch {
       setConnection("offline");
-      setLiveConfigured(false);
       setHistory([]);
     }
   }, [settings]);
@@ -94,11 +84,19 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [loading]);
 
-  const relationCounts = useMemo(() => {
-    const counts = { dependent: 0, independent: 0, update: 0, contradiction: 0, unclear: 0 };
-    report?.edges.forEach((edge) => { counts[edge.relation] += 1; });
-    return counts;
-  }, [report]);
+  const nodes = useMemo(() => (report ? buildNodes(report) : []), [report]);
+  const links = useMemo(() => (report ? buildLinks(report) : []), [report]);
+  const focusIds = useMemo(() => {
+    const point = activePoint !== null ? report?.brief.points[activePoint] : null;
+    return point?.source_ids.length ? new Set(point.source_ids) : null;
+  }, [activePoint, report]);
+
+  function showReport(next: Report) {
+    setReport(next);
+    setSelection(null);
+    setActivePoint(null);
+    setActiveTab("map");
+  }
 
   function applySettings(event: FormEvent) {
     event.preventDefault();
@@ -109,43 +107,11 @@ export function App() {
     void refreshConnection(next);
   }
 
-  async function runInvestigation(event: FormEvent) {
-    event.preventDefault();
-    setError("");
-    if (claim.trim().length < 10) {
-      setError("Enter a specific claim with at least 10 characters.");
-      return;
-    }
-
-    const urls = seedUrls.split(/\r?\n|,/).map((value) => value.trim()).filter(Boolean);
-    try {
-      urls.forEach((url) => {
-        const parsed = new URL(url);
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
-      });
-    } catch {
-      setError("Seed URLs must be complete http:// or https:// addresses, one per line.");
-      return;
-    }
-
-    const payload: InvestigationInput = {
-      claim: claim.trim(),
-      context: context.trim() || undefined,
-      approximate_date: approximateDate || undefined,
-      seed_urls: urls,
-      mode: "live",
-      max_sources: maxSources,
-      max_searches: maxSearches,
-      max_extractions: maxExtractions,
-      max_steps: maxSteps,
-      max_seconds: 120,
-    };
-
+  async function run(payload: InvestigationInput) {
     setLoading(true);
     setJob(null);
     setReport(null);
-    setSelectedEdge(null);
-    setSelectedSource(null);
+    setError("");
     try {
       let currentJob = await claimGraphApi.startInvestigation(settings, payload);
       setJob(currentJob);
@@ -157,11 +123,7 @@ export function App() {
       if (currentJob.status === "failed" || !currentJob.report) {
         throw new ApiError(currentJob.error || "The investigation ended without a report.");
       }
-      const nextReport = currentJob.report;
-      setReport(nextReport);
-      setSelectedEdge(nextReport.edges[0] || null);
-      setSelectedSource(nextReport.sources[0] || null);
-      setActiveTab("graph");
+      showReport(currentJob.report);
       const recent = await claimGraphApi.reports(settings).catch(() => ({ items: [] }));
       setHistory(recent.items);
     } catch (caught) {
@@ -172,16 +134,50 @@ export function App() {
     }
   }
 
+  function runInvestigation(event: FormEvent) {
+    event.preventDefault();
+    if (claim.trim().length < 10) {
+      setError("Write the claim as one sentence of at least 10 characters.");
+      return;
+    }
+    const urls = seedUrls.split(/\r?\n|,/).map((value) => value.trim()).filter(Boolean);
+    try {
+      urls.forEach((url) => {
+        if (!["http:", "https:"].includes(new URL(url).protocol)) throw new Error();
+      });
+    } catch {
+      setError("Seed URLs must start with http:// or https://, one per line.");
+      return;
+    }
+    const limits: [number, number, number, string][] = [
+      [maxSources, 2, 20, "Sources"], [maxSearches, 1, 5, "Searches"], [maxExtractions, 0, 10, "Link follows"],
+      [maxSteps, 1, 20, "Agent steps"], [maxSeconds, 30, 180, "Time limit"],
+    ];
+    const bad = limits.find(([value, low, high]) => !Number.isFinite(value) || value < low || value > high);
+    if (bad) {
+      setError(`${bad[3]} must be between ${bad[1]} and ${bad[2]}.`);
+      return;
+    }
+    void run({
+      claim: claim.trim(), context: context.trim() || undefined, approximate_date: approximateDate || undefined,
+      seed_urls: urls, mode: "live", max_sources: maxSources, max_searches: maxSearches,
+      max_extractions: maxExtractions, max_steps: maxSteps, max_seconds: maxSeconds,
+    });
+  }
+
+  function runSample() {
+    void run({
+      ...(sample as Pick<InvestigationInput, "claim" | "articles">),
+      mode: "offline", max_sources: 8, max_searches: 1, max_extractions: 0, max_steps: 1, max_seconds: 30,
+    });
+  }
+
   async function openReport(id: string) {
     setLoading(true);
     setJob(null);
     setError("");
     try {
-      const nextReport = await claimGraphApi.report(settings, id);
-      setReport(nextReport);
-      setSelectedEdge(nextReport.edges[0] || null);
-      setSelectedSource(nextReport.sources[0] || null);
-      setActiveTab("graph");
+      showReport(await claimGraphApi.report(settings, id));
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "That report could not be loaded.");
     } finally {
@@ -189,39 +185,61 @@ export function App() {
     }
   }
 
-  const statusText = connection === "online" ? "API online · credentials present"
-    : connection === "unconfigured" ? "API online · providers missing"
-      : connection === "checking" ? "Checking API" : "API unreachable";
-  const earliestSource = report?.sources.find((source) => source.id === report.earliest_available);
+  async function copySummary() {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(summaryMarkdown(report));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Clipboard access was blocked by the browser.");
+    }
+  }
+
+  const apiReachable = connection === "online" || connection === "unconfigured";
+  const statusText = connection === "online" ? "Live search ready"
+    : connection === "unconfigured" ? "API online, provider keys missing"
+      : connection === "checking" ? "Checking API" : "API not reachable";
+
+  const selectedLink = selection?.type === "link" ? links.find((link) => link.id === selection.id) : undefined;
+  const selectedNode = selection?.type === "node" ? nodes.find((node) => node.id === selection.id) : undefined;
+  const bullsWarning = report?.warnings.find((warning) => warning.startsWith("BullsAI "));
+  const verifiedLinks = links.filter((link) => link.verified);
+  const signalLinks = links.filter((link) => !link.verified && (link.connections.length || link.differences.length));
+  const unresolvedLinks = links.filter((link) => !link.verified && !link.connections.length && !link.differences.length);
+  const visualTab = activeTab === "map" || activeTab === "timeline" || activeTab === "claims";
+  const inspecting = Boolean(selectedLink || selectedNode);
 
   return (
     <div className="app-frame">
       <header className="topbar">
-        <div className="brand-lockup">
-          <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
-          <div><strong>ClaimGraph</strong><small>Provenance workbench</small></div>
+        <div className="brand">
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+            <path d="M5 8 C 14 8, 14 15, 24 15 M5 22 C 14 22, 14 15, 24 15 M5 15 L24 15" fill="none" stroke="currentColor" strokeWidth="2" />
+            <circle cx="5" cy="8" r="3" fill="#FF7AC0" /><circle cx="5" cy="15" r="3" fill="#62BFFF" /><circle cx="5" cy="22" r="3" fill="#FFC24B" />
+            <circle cx="24.5" cy="15" r="4.5" fill="currentColor" />
+          </svg>
+          <span><strong>ClaimGraph</strong><small>Where a news claim really comes from</small></span>
         </div>
         <div className="topbar-actions">
-          <button className={`connection-pill ${connection}`} onClick={() => void refreshConnection()} type="button">
-            {connection === "checking" ? <LoaderCircle className="spin" size={15} />
-              : connection === "online" ? <CheckCircle2 size={15} /> : <Unplug size={15} />}
+          <button className={`status ${connection}`} onClick={() => void refreshConnection()} type="button" title="Check the connection again">
+            {connection === "checking" ? <LoaderCircle className="spin" size={15} /> : connection === "online" ? <CheckCircle2 size={15} /> : <Unplug size={15} />}
             {statusText}
           </button>
-          <details className="settings-menu">
-            <summary aria-label="API settings"><Settings2 size={18} /> API settings</summary>
+          <details className="settings">
+            <summary><Settings2 size={17} /> Connection</summary>
             <form className="settings-card" onSubmit={applySettings}>
-              <div className="eyebrow">Connection</div>
-              <label>ClaimGraph API URL
+              <label>API URL
                 <input value={draftSettings.baseUrl} onChange={(event) => setDraftSettings({ ...draftSettings, baseUrl: event.target.value })}
                   placeholder="http://127.0.0.1:8000" inputMode="url" />
               </label>
               <label>Bearer token <span>optional</span>
                 <input type="password" value={draftSettings.token} onChange={(event) => setDraftSettings({ ...draftSettings, token: event.target.value })}
-                  placeholder="Stored for this browser session" autoComplete="off" />
+                  placeholder="Kept for this browser session" autoComplete="off" />
               </label>
               <div className="settings-actions">
                 <a href={`${settings.baseUrl}/docs`} target="_blank" rel="noreferrer">API docs <ArrowUpRight size={14} /></a>
-                <button className="button secondary" type="submit">Apply & test</button>
+                <button className="btn secondary" type="submit">Save and test</button>
               </div>
             </form>
           </details>
@@ -229,157 +247,187 @@ export function App() {
       </header>
 
       <main className="workspace">
-        <aside className="control-rail">
-          <section className="composer-panel">
-            <div className="eyebrow"><Sparkles size={14} /> New investigation</div>
-            <h1>Trace a claim to its evidence.</h1>
-            <p>Enter one precise, checkable news claim. ClaimGraph will choose searches, inspect sources, follow observed links, and preserve uncertainty.</p>
-
-            <form onSubmit={runInvestigation} className="investigation-form">
-              <label className="claim-field">Claim
-                <textarea value={claim} onChange={(event) => setClaim(event.target.value)} rows={5}
-                  placeholder="e.g. Democrats are favored to win control of the U.S. House in the 2026 midterm elections."
-                  maxLength={1500} required />
-                <span className="field-meta"><span>Be specific about actor, event, and time.</span><b>{claim.length}/1500</b></span>
-                {claim.trim().endsWith("?") && <span className="claim-guidance"><AlertTriangle size={13} /> Questions work better as specific claims—for example, “Outlet X reported that…”</span>}
-              </label>
-
-              <label>Context <span>optional</span>
+        <aside className="rail">
+          <form onSubmit={runInvestigation} className="composer">
+            <h1>Trace a claim</h1>
+            <p className="composer-intro">Paste one specific claim. ClaimGraph finds who reported it, who copied whom, and how many separate accounts there really are.</p>
+            <label className="field">Claim
+              <textarea value={claim} onChange={(event) => setClaim(event.target.value)} rows={4}
+                placeholder="Nvidia announced the Blackwell B200 GPU on March 18, 2024." maxLength={1500} required />
+              <span className="field-meta"><span>Name who, what and when.</span><b>{claim.length}/1500</b></span>
+              {claim.trim().endsWith("?") && <span className="hint"><AlertTriangle size={13} /> Rephrase the question as a statement, for example “Outlet X reported that…”.</span>}
+            </label>
+            <details className="more">
+              <summary>Context, date and seed links</summary>
+              <label className="field">Context
                 <textarea value={context} onChange={(event) => setContext(event.target.value)} rows={2}
-                  placeholder="Names, location, or wording that disambiguates the claim" maxLength={2000} />
+                  placeholder="Names or places that tell this story apart from others" maxLength={2000} />
               </label>
-
-              <div className="form-pair">
-                <label>Approximate date <span>optional</span>
-                  <input type="date" value={approximateDate} onChange={(event) => setApproximateDate(event.target.value)} />
-                </label>
-                <div className="mode-field"><span>Mode</span><b><Activity size={14} /> Live web</b></div>
+              <label className="field">Approximate date
+                <input type="date" value={approximateDate} onChange={(event) => setApproximateDate(event.target.value)} />
+              </label>
+              <label className="field">Seed URLs <span>one per line</span>
+                <textarea value={seedUrls} onChange={(event) => setSeedUrls(event.target.value)} rows={2} placeholder="https://example.com/original-statement" />
+              </label>
+              <div className="limits">
+                <label>Sources <input type="number" min="2" max="20" value={maxSources} onChange={(e) => setMaxSources(Number(e.target.value))} /></label>
+                <label>Searches <input type="number" min="1" max="5" value={maxSearches} onChange={(e) => setMaxSearches(Number(e.target.value))} /></label>
+                <label>Link follows <input type="number" min="0" max="10" value={maxExtractions} onChange={(e) => setMaxExtractions(Number(e.target.value))} /></label>
+                <label>Agent steps <input type="number" min="1" max="20" value={maxSteps} onChange={(e) => setMaxSteps(Number(e.target.value))} /></label>
+                <label>Time limit (s) <input type="number" min="30" max="180" step="10" value={maxSeconds} onChange={(e) => setMaxSeconds(Number(e.target.value))} /></label>
               </div>
+              {maxSteps < maxSearches + maxExtractions && <span className="hint"><AlertTriangle size={13} /> Agent steps are fewer than searches + link follows, so some of that budget can't be used.</span>}
+              {maxSources > 3 * maxSearches + 2 && <span className="hint"><AlertTriangle size={13} /> Each search adds at most 3 sources; add searches or link follows to fill {maxSources} slots.</span>}
+            </details>
+            {error && <div className="form-error" role="alert"><AlertTriangle size={16} />{error}</div>}
+            <button className="btn primary" type="submit" disabled={loading || connection !== "online"}>
+              {loading ? <><LoaderCircle className="spin" size={17} /> Tracing · {elapsed}s</> : <><Play size={16} fill="currentColor" /> Trace this claim</>}
+            </button>
+            <button className="btn ghost" type="button" onClick={runSample} disabled={loading || !apiReachable}>
+              <FlaskConical size={16} /> Run the sample story
+            </button>
+            {connection === "offline" && <p className="rail-help">Start the API with <code>uvicorn claimgraph.api:app</code>, then select the status button to check again.</p>}
+            {connection === "unconfigured" && <p className="rail-help">Live search needs Tavily and BullsAI keys in <code>.env</code>. The sample story works without them.</p>}
+          </form>
 
-              <label>Seed URLs <span>optional · one per line</span>
-                <textarea value={seedUrls} onChange={(event) => setSeedUrls(event.target.value)} rows={2}
-                  placeholder="https://example.com/source" />
-              </label>
-
-              <details className="advanced-controls">
-                <summary>Investigation limits</summary>
-                <div className="limit-grid">
-                  <label>Sources <input type="number" min="2" max="20" value={maxSources} onChange={(e) => setMaxSources(Number(e.target.value))} /></label>
-                  <label>Searches <input type="number" min="1" max="5" value={maxSearches} onChange={(e) => setMaxSearches(Number(e.target.value))} /></label>
-                  <label>Extractions <input type="number" min="0" max="10" value={maxExtractions} onChange={(e) => setMaxExtractions(Number(e.target.value))} /></label>
-                  <label>Agent steps <input type="number" min="1" max="20" value={maxSteps} onChange={(e) => setMaxSteps(Number(e.target.value))} /></label>
-                </div>
-              </details>
-
-              {error && <div className="form-error" role="alert"><AlertTriangle size={17} />{error}</div>}
-              <button className="button primary run-button" type="submit" disabled={loading || connection !== "online" || !liveConfigured}>
-                {loading ? <><LoaderCircle className="spin" size={18} /> Investigating · {elapsed}s</>
-                  : <><Play size={17} fill="currentColor" /> Start investigation</>}
-              </button>
-              {connection !== "online" && <p className="connection-help">Start the API and configure live providers before investigating.</p>}
-            </form>
-          </section>
-
-          <section className="history-panel">
-            <div className="section-heading"><span><History size={16} /> Recent reports</span><button type="button" onClick={() => void refreshConnection()} aria-label="Refresh reports"><RefreshCw size={15} /></button></div>
-            {history.length === 0 ? <p className="quiet-empty">Completed investigations will appear here.</p> : (
-              <ol className="history-list">
-                {history.map((item) => (
-                  <li key={item.id}><button type="button" onClick={() => void openReport(item.id)} title={item.claim}>
-                    <GitBranch size={15} /><span><b>{item.claim}</b><small>{formatDate(item.created_at)} · {compactId(item.id)}</small></span>
-                  </button></li>
-                ))}
-              </ol>
+          <section className="history">
+            <div className="history-head"><span><History size={15} /> Recent investigations</span>
+              <button type="button" onClick={() => void refreshConnection()} aria-label="Refresh list"><RefreshCw size={14} /></button></div>
+            {history.length === 0 ? <p className="quiet">Finished investigations are saved here.</p> : (
+              <ol>{history.map((item) => (
+                <li key={item.id}><button type="button" className={report?.id === item.id ? "current" : ""} onClick={() => void openReport(item.id)} title={item.claim}>
+                  <b>{item.claim}</b><small>{formatStamp(item.created_at)}</small>
+                </button></li>
+              ))}</ol>
             )}
           </section>
         </aside>
 
-        <section className="report-stage">
-          {loading && (
-            <InvestigationProgress job={job} elapsed={elapsed} sourceLimit={maxSources} />
-          )}
+        <section className="stage">
+          {loading && <InvestigationProgress job={job} elapsed={elapsed} sourceLimit={job?.claim === sample.claim ? sample.articles.length : maxSources} />}
 
           {!loading && !report && (
-            <div className="empty-stage">
-              <div className="empty-graph" aria-hidden="true"><i /><i /><i /><span /><span /></div>
-              <div className="eyebrow">No investigation selected</div>
-              <h2>Every repeated claim has a trail.</h2>
-              <p>Start with a claim or open a recent report. The workbench will show observed sources, directional relationships, verified evidence, warnings, and the agent’s complete decision trace.</p>
-              <div className="principle-row">
-                <span><ShieldCheck size={16} /> Evidence before certainty</span>
-                <span><Network size={16} /> Lineage before article count</span>
-                <span><Gauge size={16} /> Bounded by design</span>
+            <div className="welcome">
+              <svg className="welcome-art" viewBox="0 0 420 180" aria-hidden="true">
+                {[30, 62, 94, 126, 158].map((y, i) => (
+                  <path key={y} d={`M 40 ${y} C 190 ${y}, 220 ${i < 4 ? 70 : 140}, 330 ${i < 4 ? 70 : 140}`} stroke={i < 4 ? "#FF7AC0" : "#62BFFF"} />
+                ))}
+                {[30, 62, 94, 126, 158].map((y) => <circle key={y} cx="40" cy={y} r="6" />)}
+                <circle cx="340" cy="70" r="16" className="knot" /><circle cx="340" cy="140" r="10" className="knot alt" />
+              </svg>
+              <h2>Five headlines can be one story.</h2>
+              <p>When a claim shows up everywhere, the count tells you little. ClaimGraph reads each article, follows its links and credits, spots copied passages, and shows how many separate accounts are behind the coverage.</p>
+              <div className="welcome-actions">
+                <button className="btn primary" type="button" onClick={runSample} disabled={!apiReachable}><FlaskConical size={16} /> See it on a sample story</button>
+                <span>or write a claim on the left</span>
               </div>
+              <ul className="welcome-keys">
+                <li><i style={{ background: linkMeta.shared_passage.color }} />Copied passages, quoted word for word</li>
+                <li><i style={{ background: linkMeta.cites_link.color }} />Links in the article body</li>
+                <li><i style={{ background: linkMeta.credits_outlet.color }} />Credits like “according to Reuters”</li>
+              </ul>
             </div>
           )}
 
           {!loading && report && (
-            <div className="report-view">
-              <header className="report-header">
-                <div><div className="eyebrow">Investigation {compactId(report.id)}</div><h2>{report.claim}</h2></div>
-                <button type="button" className="button secondary" onClick={() => downloadReport(report)}><Download size={16} /> Export JSON</button>
+            <div className="report">
+              <header className="report-head">
+                <div>
+                  <p className="report-meta">{report.mode === "offline" ? "Sample run, supplied articles" : "Live web investigation"} · {compactId(report.id)}</p>
+                  <h1 className="claim">{report.claim}</h1>
+                </div>
+                <div className="report-actions">
+                  <button type="button" className="btn secondary" onClick={() => void copySummary()}><ClipboardCopy size={15} /> {copied ? "Copied" : "Copy summary"}</button>
+                  <button type="button" className="btn secondary" onClick={() => downloadReport(report)}><Download size={15} /> Export JSON</button>
+                </div>
               </header>
 
-              <AnswerPanel answer={report.answer} sources={report.sources} />
+              <BriefPanel report={report} activePoint={activePoint} onPoint={(index) => { setActivePoint(index); setSelection(null); setActiveTab((tab) => (tab === "map" || tab === "timeline" ? tab : "map")); }} />
 
-              <FindingPanel finding={report.finding} discardedCount={report.discarded_sources.length} />
-
-              <ProviderNotice warnings={report.warnings} />
-
-              <div className="metric-strip">
-                <div><FileSearch2 size={17} /><span><b>{report.sources.length}</b><small>sources inspected</small></span></div>
-                <div><GitBranch size={17} /><span><b>{report.edges.length}</b><small>relationships</small></span></div>
-                <div><AlertTriangle size={17} /><span><b>{report.unresolved_sources.length}</b><small>unresolved sources</small></span></div>
-                <div><Clock3 size={17} /><span><b>{earliestSource ? formatPublicationDate(earliestSource.published_at) : "Not available"}</b><small>earliest publication date</small></span></div>
-                <div><Gauge size={17} /><span><b>{report.stop_reason.replaceAll("_", " ")}</b><small>stop reason</small></span></div>
-              </div>
-
-              {report.warnings.length > 0 && (
-                <details className="warning-stack">
-                  <summary><AlertTriangle size={16} /> {report.warnings.length} investigation note{report.warnings.length === 1 ? "" : "s"}</summary>
-                  <ul>{report.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-                </details>
+              {bullsWarning && (
+                <div className="notice" role="status"><Unplug size={17} aria-hidden="true" />
+                  <p><b>The relationship classifier did not run.</b> Links, credits and copied text were still checked, but updates, contradictions and independence need BullsAI. <small>{bullsWarning}</small></p>
+                </div>
               )}
 
-              <div className="report-tabs" role="tablist" aria-label="Report sections">
-                <button role="tab" aria-selected={activeTab === "graph"} onClick={() => setActiveTab("graph")}><Network size={16} /> Lineage</button>
-                <button role="tab" aria-selected={activeTab === "evidence"} onClick={() => setActiveTab("evidence")}><ShieldCheck size={16} /> Evidence <em>{report.edges.length}</em></button>
-                <button role="tab" aria-selected={activeTab === "trace"} onClick={() => setActiveTab("trace")}><Activity size={16} /> Agent trace <em>{report.trace.length}</em></button>
+              <div className="claim-answer">
+                <div>
+                  <h3>{report.answer.headline}</h3>
+                  {report.answer.evidence[0] ? (
+                    <blockquote><mark>“{readable(report.answer.evidence[0].quote)}”</mark>
+                      <cite>{report.sources.find((source) => source.id === report.answer.evidence[0].source_id)?.title}</cite></blockquote>
+                  ) : <p>{report.answer.explanation}</p>}
+                </div>
+                <dl>
+                  <div><dt>Sources read</dt><dd>{report.sources.length}</dd></div>
+                  {(report.brief.off_claim_count ?? 0) > 0 && <div><dt>About the claim</dt><dd>{report.sources.length - (report.brief.off_claim_count ?? 0)}</dd></div>}
+                  <div><dt>Connections</dt><dd>{links.filter((link) => link.style !== "unclear").length}</dd></div>
+                  {report.brief.claim_found !== false && <div><dt>Earliest dated</dt><dd>{formatDay(report.sources.find((source) => source.id === report.earliest_available)?.published_at)}</dd></div>}
+                  <div><dt>Off-topic dropped</dt><dd>{report.discarded_sources.length}</dd></div>
+                </dl>
               </div>
 
-              {activeTab === "graph" && (
-                <div className="graph-view">
-                  <LineageGraph sources={report.sources} edges={report.edges} lineages={report.lineages} earliestId={report.earliest_available}
-                    selectedEdge={selectedEdge} selectedSource={selectedSource}
-                    onSelectEdge={(edge) => { setSelectedEdge(edge); setSelectedSource(null); }}
-                    onSelectSource={(source) => { setSelectedSource(source); setSelectedEdge(null); }} />
-                  <aside className="inspector-panel">
-                    {selectedEdge ? <EdgeInspector edge={selectedEdge} sources={report.sources} lineages={report.lineages} />
-                      : selectedSource ? <SourceInspector source={selectedSource} lineages={report.lineages} earliest={selectedSource.id === report.earliest_available} />
-                        : <p>Select a source or relationship to inspect it.</p>}
-                  </aside>
+              <div className="tabs" role="tablist" aria-label="Report views">
+                <button role="tab" aria-selected={activeTab === "map"} onClick={() => { setActiveTab("map"); setSelection(null); }}><Waypoints size={16} /> Map</button>
+                <button role="tab" aria-selected={activeTab === "claims"} onClick={() => { setActiveTab("claims"); setSelection(null); }}><TextQuote size={16} /> Claims <em>{report.statements?.length ?? 0}</em></button>
+                <button role="tab" aria-selected={activeTab === "timeline"} onClick={() => { setActiveTab("timeline"); setSelection(null); }}><Rows3 size={16} /> Timeline</button>
+                <button role="tab" aria-selected={activeTab === "evidence"} onClick={() => setActiveTab("evidence")}><ShieldCheck size={16} /> Evidence <em>{verifiedLinks.length + signalLinks.length}</em></button>
+                <button role="tab" aria-selected={activeTab === "trace"} onClick={() => setActiveTab("trace")}><Activity size={16} /> Agent steps <em>{report.trace.length}</em></button>
+              </div>
+
+              {visualTab && (
+                <div className={`map-view ${activeTab === "claims" ? "claims-mode" : ""} ${inspecting ? "inspecting" : ""}`}>
+                  {activeTab === "map" ? (
+                    <EvidenceMap nodes={nodes} links={links} trails={report.trails} earliestId={report.earliest_available}
+                      selection={selection} focusIds={focusIds} onSelect={setSelection} />
+                  ) : activeTab === "claims" ? (
+                    <ClaimsView report={report} nodes={nodes} links={links} selection={selection} onSelect={setSelection} />
+                  ) : (
+                    <Timeline report={report} nodes={nodes} links={links} onSelectNode={(id) => setSelection({ type: "node", id })} />
+                  )}
+                  {inspecting && (
+                    <aside className="inspector" aria-live="polite">
+                      <button type="button" className="inspector-close" onClick={() => setSelection(null)} aria-label="Close details"><X size={16} /></button>
+                      {selectedLink ? <LinkDetail report={report} link={selectedLink} />
+                        : selectedNode && <NodeDetail report={report} node={selectedNode} links={links} onSelectLink={(id) => setSelection({ type: "link", id })} />}
+                    </aside>
+                  )}
                 </div>
               )}
 
               {activeTab === "evidence" && (
-                <div className="evidence-list">
-                  <div className="relation-summary">
-                    {(Object.keys(relationCounts) as Relation[]).map((relation) => (
-                      <span key={relation} className={`relation ${relation}`}><b>{relationCounts[relation]}</b>{relationLabels[relation]}</span>
-                    ))}
-                  </div>
-                  {report.edges.map((edge, index) => <EdgeInspector key={`${edge.source}-${edge.target}-${index}`} edge={edge} sources={report.sources} lineages={report.lineages} expanded />)}
+                <div className="evidence">
+                  {verifiedLinks.length > 0 && <h3 className="group-title">Classified relationships</h3>}
+                  {verifiedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                  {signalLinks.length > 0 && <h3 className="group-title">Text signals</h3>}
+                  {signalLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                  {verifiedLinks.length + signalLinks.length === 0 && <p className="quiet">No relationship between these sources could be backed by quoted text.</p>}
+                  {unresolvedLinks.length > 0 && (
+                    <details className="unresolved">
+                      <summary>{unresolvedLinks.length} comparison{unresolvedLinks.length === 1 ? "" : "s"} left unresolved</summary>
+                      {unresolvedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                    </details>
+                  )}
+                  {report.warnings.length > 0 && (
+                    <details className="unresolved">
+                      <summary>{report.warnings.length} investigation note{report.warnings.length === 1 ? "" : "s"}</summary>
+                      <ul className="notes">{report.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+                    </details>
+                  )}
                 </div>
               )}
 
               {activeTab === "trace" && (
-                <ol className="trace-list">
+                <ol className="trace">
                   {report.trace.map((event, index) => (
-                    <li key={`${event.action}-${index}`}><span>{event.sequence || index + 1}</span><div>
-                      <b>{event.action.replaceAll("_", " ")}</b>
-                      {event.state && <small>{event.state} → {event.next_state} · {new Date(event.timestamp).toLocaleTimeString()}</small>}
-                      <p>{event.detail}</p>
-                    </div></li>
+                    <li key={`${event.action}-${index}`} className={`act-${event.action}`}>
+                      <span className="seq">{event.sequence || index + 1}</span>
+                      <div>
+                        <b>{event.action.replaceAll("_", " ")}</b>
+                        {event.state && <small>{event.state} to {event.next_state}</small>}
+                        <p>{event.detail}</p>
+                      </div>
+                    </li>
                   ))}
                 </ol>
               )}
@@ -388,86 +436,5 @@ export function App() {
         </section>
       </main>
     </div>
-  );
-}
-
-function sourceContext(sourceId: string, sources: Source[], lineages: Lineage[]) {
-  const source = sources.find((item) => item.id === sourceId);
-  const lineage = lineages.find((item) => item.source_ids.includes(sourceId));
-  const ordinal = lineage ? lineage.source_ids.indexOf(sourceId) + 1 : sources.findIndex((item) => item.id === sourceId) + 1;
-  return { source, lineage, label: `Source ${Math.max(ordinal, 1)}` };
-}
-
-function EdgeInspector({ edge, sources, lineages, expanded = false }: { edge: Edge; sources: Source[]; lineages: Lineage[]; expanded?: boolean }) {
-  const source = sources.find((item) => item.id === edge.source);
-  const target = sources.find((item) => item.id === edge.target);
-  const sourceLabel = sourceContext(edge.source, sources, lineages).label;
-  const targetLabel = sourceContext(edge.target, sources, lineages).label;
-  return (
-    <article className={`edge-inspector ${expanded ? "expanded" : ""}`}>
-      <div className="inspector-heading"><span className={`relation ${edge.relation}`}>{relationLabels[edge.relation]}</span><small>{sourceLabel} → {targetLabel}</small></div>
-      <h3>{source?.title || edge.source} <span>to</span> {target?.title || edge.target}</h3>
-      <p>{edge.rationale}</p>
-      {edge.evidence.length > 0 ? <div className="quote-stack">{edge.evidence.map((item, index) => (
-        <blockquote key={`${item.source_id}-${index}`}><b>{sourceContext(item.source_id, sources, lineages).label}</b>“{item.quote}”</blockquote>
-      ))}</div> : <div className="no-evidence"><ShieldCheck size={15} /> No verified quotation attached to this relationship.</div>}
-    </article>
-  );
-}
-function AnswerPanel({ answer, sources }: { answer: ClaimAnswer; sources: Source[] }) {
-  return (
-    <section className={`answer-panel ${answer.status}`} aria-labelledby="answer-heading">
-      <div className="eyebrow"><FileSearch2 size={14} /> Evidence answer</div>
-      <h3 id="answer-heading">{answer.headline}</h3>
-      <p>{answer.explanation}</p>
-      {answer.evidence.map((item, index) => {
-        const source = sources.find((candidate) => candidate.id === item.source_id);
-        return <blockquote key={`${item.source_id}-${index}`}><span>“{item.quote}”</span><cite>{source?.title || item.source_id}</cite></blockquote>;
-      })}
-    </section>
-  );
-}
-function FindingPanel({ finding, discardedCount }: { finding: Finding; discardedCount: number }) {
-  const icon = finding.status === "lineage_identified" ? <GitBranch size={20} />
-    : finding.status === "conflicting_reporting" ? <AlertTriangle size={20} />
-      : <ShieldCheck size={20} />;
-  return (
-    <section className={`finding-panel ${finding.status}`} aria-labelledby="finding-heading">
-      <div className="finding-icon" aria-hidden="true">{icon}</div>
-      <div>
-        <div className="eyebrow">Investigation finding</div>
-        <h3 id="finding-heading">{finding.headline}</h3>
-        <p>{finding.explanation}</p>
-        <div className="finding-facts">
-          <span><b>{finding.verified_relationships}</b> verified relationships</span>
-          <span><b>{finding.unresolved_relationships}</b> unresolved comparisons</span>
-          <span><b>{finding.primary_sources}</b> primary-source candidates</span>
-          {discardedCount > 0 && <span><b>{discardedCount}</b> off-topic results excluded</span>}
-          {finding.sensitive_claim && <span className="sensitive-flag">Human review required</span>}
-        </div>
-      </div>
-    </section>
-  );
-}
-function ProviderNotice({ warnings }: { warnings: string[] }) {
-  const bullsWarning = warnings.find((warning) => warning.startsWith("BullsAI "));
-  if (!bullsWarning) return null;
-  return (
-    <section className="provider-notice" role="status">
-      <Unplug size={18} aria-hidden="true" />
-      <div><b>Relationship analysis ran in degraded mode</b><p>Tavily retrieval completed, but BullsAI could not classify source relationships. Nodes are still useful evidence; unresolved edges are not verified lineage.</p><small>{bullsWarning}</small></div>
-    </section>
-  );
-}
-function SourceInspector({ source, lineages, earliest }: { source: Source; lineages: Lineage[]; earliest: boolean }) {
-  const context = sourceContext(source.id, [source], lineages);
-  return (
-    <article className="source-inspector">
-      <div className="inspector-heading"><span className="source-token">{context.label.replace("Source ", "")}</span><div className="source-lineage"><b>{context.lineage?.name || "Unassigned lineage"}</b>{earliest && <small>Earliest dated source</small>}</div></div>
-      <h3>{source.title}</h3>
-      <dl><div><dt>Source type</dt><dd className="capitalize">{source.source_kind}</dd></div><div><dt>Published</dt><dd>{formatPublicationDate(source.published_at)}</dd></div><div><dt>Author</dt><dd>{source.author || "Not available"}</dd></div><div><dt>Claim match</dt><dd>{Math.round(source.relevance_score * 100)}%</dd></div><div><dt>Observed links</dt><dd>{source.links.length}</dd></div></dl>
-      {source.matched_claim_terms.length > 0 && <p className="matched-terms">Matched terms: {source.matched_claim_terms.join(", ")}</p>}
-      <a className="source-link" href={source.url} target="_blank" rel="noreferrer">Open original source <ArrowUpRight size={15} /></a>
-    </article>
   );
 }
