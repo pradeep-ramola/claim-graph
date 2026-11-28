@@ -580,3 +580,79 @@ def test_labels_export_and_scoring_with_agreement(tmp_path):
     assert result["earliest_source_accuracy"] == 1.0 and result["figure_difference_precision"] == 1.0
     assert review_rows(store)[0]["annotator_1"] == "dependent"
     assert run_summary(store)["reports"] == 1
+
+
+# ---- retrieval angles: credited outlets and link lists -------------------------------------------
+
+def test_search_domains_are_cleaned_and_validated():
+    action = AgentAction(action="search", query="company x layoffs", reason="Read the credited outlet.",
+                         domains=["https://www.Reuters.com/world", "reuters.com"])
+    assert action.domains == ["reuters.com"]
+    with pytest.raises(ValueError):
+        AgentAction(action="search", query="x", reason="y", domains=["not a domain"])
+    with pytest.raises(ValueError):
+        AgentAction(action="stop", reason="Done.", domains=["reuters.com"])
+
+
+def test_the_planner_can_search_an_outlets_own_site():
+    class SiteSearch(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.calls, self.states = [], []
+
+        def plan(self, claim, state):
+            self.states.append(state)
+            return AgentAction(action="search", query="company x layoffs", domains=["reuters.com"],
+                               reason="Read the coverage the article credits.")
+
+        def search(self, query, limit, domains=None):
+            self.calls.append(domains)
+            return []
+
+    provider = SiteSearch()
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=2, max_steps=2), provider)
+    assert provider.calls == [["reuters.com"], ["reuters.com"]]
+    assert any("on reuters.com" in event.detail for event in result.trace)
+    assert any("Sites already searched: reuters.com" in gap for gap in provider.states[1]["gaps"])
+
+
+def test_the_fallback_searches_the_site_of_a_credited_outlet():
+    class Recorder(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def search(self, query, limit, domains=None):
+            self.calls.append(domains)
+            return []
+
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_extractions=0, max_steps=1, articles=[
+        Article(url="https://one.example/layoffs", title="Company X layoffs",
+                text="Company X plans to lay off 5000 employees, according to Reuters."),
+        Article(url="https://two.example/cuts", title="Company X cuts jobs",
+                text="Reuters reported that Company X plans to lay off 5000 employees this spring."),
+    ])
+    provider = Recorder()
+    investigate(request, provider)
+    assert provider.calls == [["reuters.com"]]
+
+
+def test_tavily_receives_the_domain_filter(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload) or {"results": []})
+    provider.search("company x layoffs", 2, domains=["reuters.com"])
+    assert sent[0]["include_domains"] == ["reuters.com"]
+
+
+def test_link_lists_inside_an_article_count_only_when_about_the_claim():
+    from claimgraph.signals import body_links
+    text = ("Officials said the Key Bridge closure will last a year, according to the "
+            "[state transport authority statement](https://gov.example/bridge) published on Friday morning.\n\n"
+            "Other outages this year:\n\n"
+            "1. **[Google outage in December](https://news.example/google)**: services went down for several hours across many regions.\n"
+            "2. **[Airline systems failure](https://news.example/airline)**: check-in desks stopped working at major airports worldwide.\n"
+            "3. **[Bank payments glitch](https://news.example/bank)**: card payments failed for millions of customers over the weekend.\n")
+    assert [url for url, _ in body_links(text)] == ["https://gov.example/bridge"]
+    kept = body_links(text, keep=lambda line: "Airline" in line)
+    assert [url for url, _ in kept] == ["https://gov.example/bridge", "https://news.example/airline"]

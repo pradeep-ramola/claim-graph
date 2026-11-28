@@ -524,6 +524,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     provider_failures = 0
     off_claim_kept = 0
     earlier_search_done = False
+    searched_domains: set[str] = set()
     stance_checked: dict[str, tuple[str, str | None]] = {}
     pending = list(request.articles)
     stop = "evidence_exhausted"
@@ -636,6 +637,14 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         dated = [source.published_at for source in sources if on_claim(source) and source.published_at]
         return min(dated).date() if dated else None
 
+    def credited_outlets() -> list[tuple[str, str]]:
+        """Outlets that sources about the claim credit or link but that were not retrieved: (name, site)."""
+        relevant = [source for source in sources if on_claim(source)]
+        if not relevant:
+            return []
+        upstreams = detect_connections(request.claim, relevant)[1]
+        return [(upstream.name, upstream.domain) for upstream in upstreams if upstream.kind == "outlet" and upstream.domain]
+
     def gaps() -> list[str]:
         """What evidence is still missing, in plain words, for the planner."""
         relevant = [source for source in sources if on_claim(source)]
@@ -650,13 +659,18 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if len(sources) > len(relevant):
             notes.append(f"{len(sources) - len(relevant)} retrieved source(s) do not address the claim; change the query.")
         if relevant:
-            names = [upstream.name for upstream in detect_connections(request.claim, relevant)[1]][:3]
+            names = [upstream.name + (f" ({upstream.domain})" if upstream.kind == "outlet" and upstream.domain else "")
+                     for upstream in detect_connections(request.claim, relevant)[1]][:3]
             if names:
-                notes.append("Credited or linked but not retrieved: " + "; ".join(names) + ".")
+                notes.append("Credited or linked but not retrieved: " + "; ".join(names)
+                             + ". An outlet's own coverage can be searched with domains set to its site.")
         known = earliest_known()
         if known and not earlier_search_done:
             notes.append(f"Earliest dated source so far: {known.isoformat()}. Earlier coverage may exist; "
                          "search with before set to that date.")
+        if searched_domains:
+            notes.append("Sites already searched: " + ", ".join(sorted(searched_domains)) + "; search them again only "
+                         "with a different query.")
         return notes
 
     def fallback_action(reason):
@@ -664,6 +678,11 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if urls and extractions < request.max_extractions and hasattr(provider, "extract"):
             return AgentAction(action="extract", urls=urls[:5], reason=reason)
         if searches < request.max_searches:
+            if "domains" in search_parameters:
+                for name, domain in credited_outlets():
+                    if domain not in searched_domains:
+                        return AgentAction(action="search", query=request.claim[:400], domains=[domain],
+                                           reason=f"{reason} Look for the coverage {name} is credited with."[:500])
             known = earliest_known()
             if known and not earlier_search_done and "before" in search_parameters and on_claim_count() >= 2:
                 return AgentAction(action="search", query=request.claim[:400], before=known,
@@ -776,8 +795,10 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 if action.action == "search":
                     searches += 1
                     before = action.before if action.before and "before" in search_parameters else None
+                    domains = action.domains if action.domains and "domains" in search_parameters else []
                     event("search", f"Search {searches}: {action.query}"
-                          + (f" — published before {before.isoformat()}" if before else ""),
+                          + (f" — published before {before.isoformat()}" if before else "")
+                          + (f" — on {', '.join(domains)}" if domains else ""),
                           WorkflowState.PLAN, WorkflowState.SEARCH)
                     try:
                         remaining_sources = request.max_sources - on_claim_count()
@@ -786,14 +807,16 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         )
                         reserve = 1 if follow_up_available and remaining_sources > 1 else 0
                         search_limit = max(1, min(3, remaining_sources - reserve))
+                        options: dict = {}
+                        if domains:
+                            options["domains"] = domains
+                            searched_domains.update(domains)
                         if before:
                             earlier_search_done = True
-                            pending = provider.search(action.query, search_limit, before=before)
+                            options["before"] = before
                         elif time_hint[1] and "past_event" in search_parameters:
-                            pending = provider.search(action.query, search_limit,
-                                                      published_near=time_hint[0], past_event=True)
-                        else:
-                            pending = provider.search(action.query, search_limit)
+                            options.update(published_near=time_hint[0], past_event=True)
+                        pending = provider.search(action.query, search_limit, **options)
                         pending = with_page_dates(pending)
                         read_claims(pending)
                     except ProviderError as error:

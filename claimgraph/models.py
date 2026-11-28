@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Literal
@@ -277,6 +278,8 @@ class AgentAction(BaseModel):
     link_ids: list[str] = Field(default_factory=list, max_length=5)
     # Search only for coverage published before this date.
     before: date | None = None
+    # Search only these sites, for example the outlet an article credits.
+    domains: list[str] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def action_arguments(self):
@@ -284,8 +287,15 @@ class AgentAction(BaseModel):
             raise ValueError("Search actions require a query")
         if self.action == "extract" and not (self.urls or self.link_ids):
             raise ValueError("Extract actions require URLs")
-        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before):
+        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before or self.domains):
             raise ValueError("Stop actions cannot include query or URLs")
+        hosts = []
+        for value in self.domains:
+            host = re.sub(r"^https?://", "", value.strip().lower()).removeprefix("www.").split("/")[0]
+            if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host):
+                raise ValueError("Search domains must be host names such as reuters.com")
+            hosts.append(host)
+        self.domains = list(dict.fromkeys(hosts))
         return self
 
 

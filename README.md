@@ -68,7 +68,7 @@ Build the source-lineage graph
 Persist an evidence-backed report and audit trace
 ```
 
-Each planning decision depends on the accumulated sources, relationships, discovered links, a list of evidence gaps (no primary source yet, undated sources, outlets credited but not retrieved, off-topic results), the trace, and remaining budgets. The LLM may propose only schema-validated actions; it picks links to follow by ID from the observed list, so it cannot invent a URL, and it can search for coverage older than the earliest source found. A conservative deterministic policy takes over if planning fails.
+Each planning decision depends on the accumulated sources, relationships, discovered links, a list of evidence gaps (no primary source yet, undated sources, outlets credited but not retrieved, off-topic results), the trace, and remaining budgets. The LLM may propose only schema-validated actions; it picks links to follow by ID from the observed list, so it cannot invent a URL, it can search for coverage older than the earliest source found, and it can limit a search to one site, such as an outlet an article credits but that was not retrieved. The deterministic fallback does that site search first. A conservative deterministic policy takes over if planning fails.
 
 **Comparisons cite sentence numbers.** The classifier receives the most relevant numbered sentences of each article (claim terms, attribution, links, the opening lines) instead of two whole articles, and cites sentence IDs as evidence. Every ID maps to an exact substring of the retrieved text, so evidence can no longer fail verbatim validation, and each call is a fraction of the size. Replies with loose labels or echoed IDs are normalised; a dependency must be backed by a sentence from the article that relies on the other, and may run backwards only when no publication dates fix the order.
 
@@ -82,7 +82,7 @@ The five relationship labels need the BullsAI classifier. Alongside them, `claim
 records **observable reuse** that works with or without the model, and every signal carries
 quotations that are exact substrings of the retrieved text:
 
-- `cites_link`: an article's body text hyperlinks another source (navigation menus are ignored).
+- `cites_link`: an article's body text hyperlinks another source. Navigation menus, "related stories" sections, page footers, links to an outlet's own profile pages, and lists of other stories (three or more list items that each open with a link) are ignored, unless a list line is itself about the claim.
 - `credits_outlet`: an attribution sentence names an outlet ("according to Reuters") or the article carries a wire dateline such as `(AP) —`.
 - `shared_passage`: two articles from different sites contain the same run of 14+ words verbatim.
 

@@ -216,10 +216,43 @@ def article_lines(text: str):
             yield line
 
 
-def body_links(text: str) -> list[tuple[str, str]]:
-    """Return (url, line) for hyperlinks embedded in prose, not navigation menus or related-story lists."""
+LIST_LINK = re.compile(r"^\s*(?:[-*+•]|\d{1,3}[.)])\s+(?:\*\*|__|\*|_)?\[")
+
+
+def link_list_lines(lines: list[str]) -> set[int]:
+    """Indexes of lines in runs of three or more list items that each open with a link.
+
+    Such runs are usually lists of other stories ("8 outages you should know about"),
+    not citations; blank lines between the items do not break a run.
+    """
+    listed: set[int] = set()
+    run: list[int] = []
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if LIST_LINK.match(line):
+            run.append(index)
+            continue
+        if len(run) >= 3:
+            listed.update(run)
+        run = []
+    if len(run) >= 3:
+        listed.update(run)
+    return listed
+
+
+def body_links(text: str, keep=None) -> list[tuple[str, str]]:
+    """Return (url, line) for hyperlinks embedded in prose, not navigation menus or related-story lists.
+
+    Lines inside a link list count only when ``keep(line)`` says so, which the
+    caller uses to keep a list of sources that are about the claim.
+    """
     found = []
-    for line in article_lines(text):
+    lines = list(article_lines(text))
+    listed = link_list_lines(lines)
+    for index, line in enumerate(lines):
+        if index in listed and not (keep and keep(line)):
+            continue
         if "](" not in line or not _prose_line(line):
             continue
         for match in MARKDOWN_LINK.finditer(line):
@@ -355,7 +388,10 @@ def detect_connections(claim: str, sources: list[Source]) -> tuple[list[Connecti
             elif not credited:
                 ref = upstream(f"outlet:{domain}", OUTLETS[domain][0], domain, None, "outlet")
                 ref["cites"].setdefault(citing.id, (quote, ConnectionKind.credits_outlet))
-        for url, line in body_links(citing.text):
+        def about_claim(line: str) -> bool:
+            return bool(ATTRIBUTION.search(line)) or len(anchors & _claim_terms(line)) >= min(2, len(anchors) or 2)
+
+        for url, line in body_links(citing.text, keep=about_claim):
             host = host_of(url)
             if not host or host == own_host or _low_value(host) or own_profile(citing.url, url):
                 continue

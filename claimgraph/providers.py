@@ -151,11 +151,13 @@ class LiveProvider:
         instruction = (
             "You are the bounded planner for a news-claim provenance investigation. "
             "Choose exactly one next action: search, extract, or stop. Return JSON only with "
-            "action, reason, query, link_ids, and before. Search queries must be concise (under 400 characters) "
+            "action, reason, query, link_ids, before, and domains. Search queries must be concise (under 400 characters) "
             "and should seek an original source, explicit attribution, independent primary evidence, "
             "a correction, or a contradiction. Extract may only use link_ids from allowed_links (for example "
             "[\"L2\"]); never write URLs yourself. To look for coverage published before the earliest known "
-            "date, search with before set to that date (YYYY-MM-DD). Use the gaps list to decide what evidence "
+            "date, search with before set to that date (YYYY-MM-DD). To read an outlet's own coverage, such as one an "
+            "article credits, search with domains set to its site (for example [\"reuters.com\"]). Use the gaps list to "
+            "decide what evidence "
             "is still missing. Sources whose claim_stance is related or unrelated do not address the claim, so "
             "search differently rather than for more of the same. Stop when budgets are exhausted or further work "
             "is unlikely to improve lineage. If the user supplied a question, treat it as an allegation to "
@@ -199,7 +201,7 @@ class LiveProvider:
         return candidate if candidate.tzinfo is not None else None
 
     def search(self, query, limit, published_near: date | None = None, past_event: bool = False,
-               before: date | None = None):
+               before: date | None = None, domains: list[str] | None = None):
         payload = {
             "api_key": self.search_key, "query": query, "max_results": limit,
             "include_raw_content": "markdown", "search_depth": "advanced",
@@ -216,6 +218,8 @@ class LiveProvider:
         elif past_event and published_near:
             payload["start_date"] = (published_near - timedelta(days=10)).isoformat()
             payload["end_date"] = min(published_near + timedelta(days=90), today).isoformat()
+        if domains:
+            payload["include_domains"] = list(domains)[:5]
         data = self._call("https://api.tavily.com/search", payload, kind="search")
         # Snippets must never silently substitute for article bodies.
         return [article for item in data.get("results", [])
