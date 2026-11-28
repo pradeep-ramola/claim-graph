@@ -113,7 +113,7 @@ export function EvidenceMap({ nodes, links, trails, earliestId, selection, focus
         </div>
       </div>
 
-      <p className="map-hint">Each line names how two sources are linked and points from the source that was reused to the one that reused it. Hover a card to light up its links; select a line or card to read the quoted evidence.{nodes.some((node) => node.offClaim) ? " Faded cards mention the topic but not the claim." : ""}</p>
+      <p className="map-hint">Each line names how two sources are linked and points from the source that was reused to the one that reused it. Hover a card to light up its links; select a line or card to read the quoted evidence.{nodes.some((node) => node.offClaim) ? " Faded cards mention the topic but not the claim." : ""}{nodes.some((node) => node.position === "disputes") ? " Cards tagged “disputes claim” give a different account of it." : ""}</p>
       <div className="map-board" ref={boardRef} onClick={(event) => { if (event.target === event.currentTarget) onSelect(null); }}>
         <svg width={width * scale} height={height * scale} viewBox={`0 0 ${width} ${height}`} role="img"
           aria-label={`${nodes.length} nodes in ${layout.lanes.length} groups with ${visible.length} links`}
@@ -185,6 +185,7 @@ export function EvidenceMap({ nodes, links, trails, earliestId, selection, focus
                     <rect x="0" y="10" width="4" height={h - 20} rx="2" fill={color} />
                     <text className="n-pub" x="16" y="22">{lines(node.publisher, node.offClaim ? 10 : node.sourceKind === "primary" ? 15 : node.sourceKind === "reference" ? 14 : 21, 1)[0]}</text>
                     {node.offClaim ? <text className="n-tag off" x={NODE_W - 12} y="22" textAnchor="end">not about claim</text>
+                      : node.position === "disputes" ? <text className="n-tag disputes" x={NODE_W - 12} y="22" textAnchor="end">disputes claim</text>
                       : node.sourceKind === "primary" ? <text className="n-tag primary" x={NODE_W - 12} y="22" textAnchor="end">primary</text>
                         : node.sourceKind === "reference" ? <text className="n-tag" x={NODE_W - 12} y="22" textAnchor="end">reference</text> : null}
                     <text className="n-title" x="16" y="41">

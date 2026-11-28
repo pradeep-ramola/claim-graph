@@ -39,6 +39,9 @@ When the same claim appears across many outlets, article count alone does not es
 | Claim check as each source arrives; off-topic sources use no slots and no comparisons | Implemented |
 | Claimed period: results about an earlier occasion are left out, and searches start at that period | Implemented |
 | Left-out results listed with a reason (earlier occasion, another story, off topic, listing page) | Implemented |
+| Each source read as reporting, disputing or only mentioning the claim; the answer and brief use it | Implemented |
+| Corrections of the claim check in the UI, scored with `python -m claimgraph.evaluate --claim-checks` | Implemented |
+| Two or three phrasings in the first search round; repeated planner searches skipped | Implemented |
 | Pairs decided from text evidence without a model call (explicit attribution, long copied passages) | Implemented |
 | Provider cache and per-report usage (model calls, tokens, searches, cache hits) | Implemented |
 | Background jobs saved in SQLite, cancellation, and streamed progress | Implemented |
@@ -75,6 +78,12 @@ Each planning decision depends on the accumulated sources, relationships, discov
 **Comparisons cite sentence numbers.** The classifier receives the most relevant numbered sentences of each article (claim terms, attribution, links, the opening lines) instead of two whole articles, and cites sentence IDs as evidence. Every ID maps to an exact substring of the retrieved text, so evidence can no longer fail verbatim validation, and each call is a fraction of the size. Replies with loose labels or echoed IDs are normalised; a dependency must be backed by a sentence from the article that relies on the other, and may run backwards only when no publication dates fix the order.
 
 **Off-topic results are read on arrival.** In live mode the model checks each candidate against the claim before it takes a source slot. A result that only shares the topic, or does not address the claim at all, is left out: it takes no slot, is never compared, and appears in the report's list of left-out results with the reason. The check reads only the page's own report, so a line in a scores widget, results table or list of other stories does not count, and a participant named more narrowly than in the claim (a national team's A side, a company's subsidiary) still does. Model calls run at temperature 0 (`OPENAI_TEMPERATURE`): in testing, the claim check then gave the same verdict on every repeat, where before a borderline page flipped about one time in three.
+
+**Reports or disputes.** For each source about the claim, the claim check also says what the source's own account does with it: reports it as stated, disputes it (a different winner or outcome, a denial or a correction), or only mentions it. The answer box and the brief use those readings, because matching words alone cannot tell "India beat Australia" from "Australia beat India". A dispute must be stated in a sentence, never in a score line or a caption. When some sources report the claim and others dispute it, each quoted sentence is read again on its own before the report calls the coverage conflicting. Sources that dispute the claim are tagged on the map.
+
+**Correcting the claim check.** Every kept source (in its details panel) and every left-out result has buttons to say what the page really does with the claim. Corrections never change the report. `python -m claimgraph.evaluate --claim-checks` scores the saved runs against them, and adding `--live` reads the same pages again with the current claim check, so a prompt or model change is measured on the same pages. Left-out results keep the first 20,000 characters of their text for this.
+
+**Several phrasings at once.** The planner may add up to two other phrasings to a search: the names as news outlets write them, the event's likely name, or a phrasing of its outcome. They run in the same round as long as two searches stay for follow-ups; the form now defaults to four searches. The first round is never limited to particular sites, since nothing is known yet about who covered the event, and a search the planner repeats is skipped.
 
 **Only the claimed occasion counts.** When a claim about a past event names a day, a month or a year ("nov 2026", "26 November 2026", "in 2024"), that is its period. Results published before it describe an earlier occasion and are left out; so are undated results whose own statements are dated outside it. Searches for coverage are limited to the period, from two days before it to 90 days after (never past today), and the planner and the claim check are told today's date, because the model's knowledge can end before the event. Claims worded about the future ("will", "plans to", "starting in") have no period, so coverage published before the date still counts. Author, tag, profile, stats, fixture and team pages, homepages, section fronts and site pages such as terms or contact are never followed and never kept. When nothing addresses the claim, the brief says so and lists what was read and why each result was left out.
 
@@ -253,6 +262,7 @@ Set `CLAIMGRAPH_FETCH_DATES=0` to disable these requests entirely.
 | `GET` | `/v1/investigations/{id}` | Complete report (older reports are re-analysed in memory; reading never writes) |
 | `DELETE` | `/v1/investigations/{id}` | Delete a report and its reviews |
 | `GET`, `POST` | `/v1/investigations/{id}/reviews` | Read or add a person's judgement of one link; reviews never change the report |
+| `GET`, `POST` | `/v1/investigations/{id}/claim-reviews` | Read or add a person's correction of the claim check for one kept or left-out page |
 | `GET` | `/v1/investigations/{id}/graph` | Nodes, annotated relationship edges, connection signals, upstreams, trails, claim statements and figure differences |
 
 Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Authorization: Bearer <token>` to investigation endpoints. The current shared-token and shared-store design is intended for a local team prototype, not a multi-tenant deployment.
@@ -283,6 +293,7 @@ python -m claimgraph.labels export --out evaluation/labels/to_label.jsonl   # ju
 python -m claimgraph.labels reviews --out evaluation/labels/reviews.jsonl  # in-app reviews as labels
 python -m claimgraph.evaluate --labels evaluation/labels/to_label.jsonl     # agreement and accuracy
 python -m claimgraph.evaluate --runs                                       # time, cost and resolution of saved runs
+python -m claimgraph.evaluate --claim-checks                               # claim check vs people's corrections
 python -m claimgraph.evaluate --snapshot before.json                       # then --check-snapshot before.json
 python -m claimgraph.migrate                                               # store re-analysed saved reports
 ```

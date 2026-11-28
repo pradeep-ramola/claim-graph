@@ -103,8 +103,8 @@ def test_claim_check_names_a_numbered_sentence(monkeypatch):
     provider = live_provider(monkeypatch)
     monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: model_reply(
         {"stance": "addresses", "sentence": "S1"}))
-    stance, quote = provider.claim_stance(CLAIM, LATER)
-    assert stance == "addresses" and quote in LATER.text
+    stance, quote, position = provider.claim_stance(CLAIM, LATER)
+    assert stance == "addresses" and quote in LATER.text and position is None
 
 
 # ---- cache and usage ------------------------------------------------------------------------------
@@ -626,10 +626,13 @@ def test_the_planner_can_search_an_outlets_own_site():
             return []
 
     provider = SiteSearch()
-    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=2, max_steps=2), provider)
-    assert provider.calls == [["reuters.com"], ["reuters.com"]]
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=3, max_steps=3), provider)
+    # The first round searches every site; the planner's site limit applies from the next search, and the
+    # same search is not run a third time.
+    assert provider.calls == [None, ["reuters.com"]]
     assert any("on reuters.com" in event.detail for event in result.trace)
-    assert any("Sites already searched: reuters.com" in gap for gap in provider.states[1]["gaps"])
+    assert any("Sites already searched: reuters.com" in gap for gap in provider.states[2]["gaps"])
+    assert any("repeated an earlier search" in event.detail for event in result.trace)
 
 
 def test_the_fallback_searches_the_site_of_a_credited_outlet():
@@ -827,6 +830,7 @@ def test_profile_stats_and_fixture_pages_are_not_articles_and_not_followed():
     assert is_listing_url("https://www.example.com/cricket/fixtures/")
     assert is_listing_url("https://www.icc-cricket.com/fixtures-results")
     assert is_listing_url("https://www.espncricinfo.com/team/sri-lanka-a-3590")
+    assert is_listing_url("https://ichef.example.com/images/abb1cd00-df75-11f1.jpg.webp")
     assert not is_listing_url("https://www.cricinfo.com/series/x/india-a-vs-sri-lanka-a-1st-semi-final-1562350/full-scorecard")
     for page in ("https://timesofindia.indiatimes.com/", "https://timesofindia.indiatimes.com/sports/cricket",
                  "https://www.example.com/termsandcondition.cms", "https://news.example/privacy-policy"):
@@ -877,3 +881,225 @@ def test_the_answer_quotes_the_claim_check_sentence_when_no_sentence_repeats_the
     # A quote that is not in the article is never shown.
     source.claim_quote = "India lost to Sri Lanka."
     assert build_answer("india lost a match to srilanka nov 2026", [source], [], sensitive=False).evidence == []
+
+
+# ---- reports or disputes: what each source does with the claim ------------------------------------
+
+def test_the_claim_check_says_whether_a_source_reports_or_disputes_the_claim(monkeypatch):
+    provider = live_provider(monkeypatch)
+    replies = iter([{"stance": "addresses", "position": "disputes", "sentence": "S1"},
+                    {"stance": "addresses", "position": "sideways", "sentence": "S1"},
+                    {"stance": "related", "position": "supports", "sentence": None}])
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload)
+                        or model_reply(next(replies)))
+    assert provider.claim_stance(CLAIM, LATER)[2] == "disputes"
+    assert provider.claim_stance(CLAIM, LATER)[2] is None  # an unknown position is dropped
+    assert provider.claim_stance(CLAIM, LATER)[2] is None  # only a page about the claim has one
+    assert "'disputes' when it contradicts the claim" in sent[0]["messages"][0]["content"]
+
+
+WORLD_CUP = "India beat Australia in the 2023 Cricket World Cup final."
+
+
+def cup_article(slug, text, day):
+    return Article(url=f"https://{slug}.example/cricket/world-cup-final", title=f"World Cup final report {slug}",
+                   text=text, published_at=datetime(2023, 11, day, tzinfo=UTC))
+
+
+AUSTRALIA_WON = [
+    cup_article("one", "Australia beat India by six wickets in the 2023 Cricket World Cup final in Ahmedabad. "
+                       "Travis Head scored 137.", 19),
+    cup_article("two", "Australia beat India in the 2023 Cricket World Cup final to win a sixth title. "
+                       "The match was played in Ahmedabad.", 20),
+]
+
+
+class Positions(Unclear):
+    """Reads every page as about the claim; it disputes the claim when Australia won, otherwise it reports it."""
+    reports_position = True
+
+    def claim_stance(self, claim, source, period=None):
+        sentence = source.text.split(". ")[0] + "."
+        return "addresses", sentence, "disputes" if "Australia beat India" in source.text else "supports"
+
+
+class OldReader(Positions):
+    """A claim check from before positions: about the claim or not, nothing more."""
+    reports_position = False
+
+    def claim_stance(self, claim, source, period=None):
+        return super().claim_stance(claim, source, period)[:2]
+
+
+def test_sources_that_dispute_a_claim_make_the_answer_say_so():
+    from claimgraph.models import AnswerStatus
+    result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=AUSTRALIA_WON), Positions())
+    assert [source.claim_position for source in result.sources] == ["disputes", "disputes"]
+    assert result.answer.status == AnswerStatus.disputed
+    assert result.answer.headline == "Retrieved reporting disputes the claim"
+    assert result.answer.evidence[0].quote.startswith("Australia beat India")
+    assert result.brief.points[0].text == "2 sources dispute the claim, and none reports it as stated."
+    assert any("addresses the claim and disputes it" in event.detail for event in result.trace)
+
+
+def test_a_score_line_or_caption_never_disputes_a_claim():
+    from claimgraph.signals import stance_parts
+    line = "![India A](https://sdata.example/flags/395.png) India A 317/8 (50.0)"
+    assert stance_parts(("addresses", line, "disputes")) == ("addresses", line, "neutral")
+    sentence = "Millions of Indians are nursing broken hearts after the team lost to Australia in the final."
+    assert stance_parts(("addresses", sentence, "disputes"))[2] == "disputes"
+    assert stance_parts(("related", sentence, "disputes"))[2] is None
+
+
+def test_word_overlap_alone_reads_a_dispute_as_the_claim_and_the_migration_corrects_it():
+    from claimgraph.migrate import lacks_positions, refresh
+    report = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=AUSTRALIA_WON), OldReader())
+    # The same words in the other order: word overlap cannot tell who beat whom.
+    assert report.answer.headline == "Retrieved reporting directly states the claim"
+    assert lacks_positions(report)
+    refreshed = refresh(report, Positions())
+    assert [source.claim_position for source in refreshed.sources] == ["disputes", "disputes"]
+    assert refreshed.answer.headline == "Retrieved reporting disputes the claim"
+    assert not lacks_positions(refreshed)
+
+
+def test_sources_that_report_and_dispute_a_claim_are_both_quoted():
+    claimed = cup_article("fan", "India beat Australia in the 2023 Cricket World Cup final, a viral post said. "
+                                 "It was shared widely.", 21)
+    result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=[claimed, AUSTRALIA_WON[0]]), Positions())
+    assert result.answer.headline == "Retrieved reporting conflicts on this claim"
+    assert [item.source_id for item in result.answer.evidence] == ["s1", "s2"]  # the report, then the dispute
+    point = result.brief.points[0]
+    assert point.tone == "alert"
+    assert point.text == "1 source reports the claim and 1 source disputes it. Read both sides before relying on it."
+
+
+# ---- several phrasings in one search round --------------------------------------------------------
+
+def test_search_phrasings_are_cleaned():
+    action = AgentAction.model_validate_json(
+        '{"action":"search","reason":"Find the result.","query":"India Sri Lanka",'
+        '"queries":["india  sri lanka", "", "Sri Lanka A beat India A"]}')
+    assert action.queries == ["Sri Lanka A beat India A"]
+    assert AgentAction.model_validate_json(
+        '{"action":"search","reason":"r","query":"x","queries":null}').queries == []
+    with pytest.raises(ValueError):
+        AgentAction(action="stop", reason="Done.", queries=["more"])
+
+
+class Phrasings(Unclear):
+    def __init__(self):
+        super().__init__()
+        self.queries = []
+
+    def search(self, query, limit):
+        self.queries.append(query)
+        return []
+
+    def plan(self, claim, state):
+        return AgentAction(action="search", reason="Find the result.", query="India Sri Lanka semi-final",
+                           queries=["India A vs Sri Lanka A semi-final result", "Sri Lanka A beat India A"])
+
+
+def test_other_phrasings_run_in_the_first_round_while_two_searches_stay_for_follow_ups():
+    provider = Phrasings()
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=4, max_steps=1), provider)
+    assert sorted(provider.queries[:2]) == ["India A vs Sri Lanka A semi-final result", "India Sri Lanka semi-final"]
+    searches = [event.detail for event in result.trace if event.action == "search"]
+    assert searches[1] == "Search 2: India A vs Sri Lanka A semi-final result — same round"
+    provider = Phrasings()
+    investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=3, max_steps=1), provider)
+    assert provider.queries[0] == "India Sri Lanka semi-final" and "Sri Lanka A beat India A" not in provider.queries
+
+
+def test_one_failed_phrasing_does_not_lose_the_round():
+    class HalfBroken(Phrasings):
+        def search(self, query, limit):
+            if query.startswith("India A"):
+                raise ProviderError("Tavily request failed with HTTP 500")
+            self.queries.append(query)
+            return [Article(url="https://news.example/semi-final", title="Sri Lanka A beat India A",
+                            text=CLAIM + " Sri Lanka A beat India A by 8 wickets.")]
+
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=4, max_steps=1), HalfBroken())
+    assert [str(source.url) for source in result.sources] == ["https://news.example/semi-final"]
+    assert any("HTTP 500" in warning for warning in result.warnings)
+
+
+# ---- people correct the claim check, and it is scored ---------------------------------------------
+
+def test_people_can_correct_the_claim_check_and_see_it_scored(client):
+    from claimgraph.evaluate import claim_check_scores
+    payload = {"claim": "India lost to Sri Lanka in a cricket match in Nov 2026.", "mode": "offline", "articles": [
+        {"url": "https://new.example/cricket/new", "title": "Sri Lanka A beat India A by 8 wickets",
+         "text": "Sri Lanka A beat India A by 8 wickets in the cricket match semi-final in Doha, so India lost.",
+         "published_at": "2026-11-26T12:00:00Z"},
+        {"url": "https://old.example/cricket/old", "title": "Sri Lanka beat India in Colombo",
+         "text": "Sri Lanka beat India by 32 runs in the second ODI in Colombo, a rare home win in the cricket "
+                 "match series.", "published_at": "2024-08-04T12:00:00Z"}]}
+    report = client.post("/v1/investigations", json=payload).json()
+    assert [item["url"] for item in report["discarded_sources"]] == ["https://old.example/cricket/old"]
+    assert report["discarded_sources"][0]["text"].startswith("Sri Lanka beat India by 32 runs")
+    reviews = f"/v1/investigations/{report['id']}/claim-reviews"
+    kept = client.post(reviews, json={"url": "https://new.example/cricket/new", "about": "yes", "position": "supports"})
+    assert kept.status_code == 201 and kept.json()["predicted_about"] == "yes"
+    assert client.post(reviews, json={"url": "https://old.example/cricket/old", "about": "yes"}).json()[
+        "predicted_about"] == "no"
+    assert client.post(reviews, json={"url": "https://other.example/x", "about": "no"}).status_code == 422
+    assert client.post(reviews, json={"url": "https://old.example/cricket/old", "about": "no",
+                                      "position": "disputes"}).status_code == 422
+    assert len(client.get(reviews).json()["items"]) == 2
+
+    store = client.app.state.store
+    saved = claim_check_scores(store)
+    assert saved["scored"] == 2 and saved["about_accuracy"] == 0.5 and saved["wrongly_left_out"] == 1
+
+    class Reader:
+        def claim_stance(self, claim, source, period=None):
+            return "addresses", source.text.split(" in ")[0], "supports"
+
+    rechecked = claim_check_scores(store, Reader())
+    assert rechecked["mode"] == "current claim check" and rechecked["about_accuracy"] == 1.0
+    assert rechecked["position_scored"] == 1 and rechecked["position_accuracy"] == 1.0
+
+    client.delete(f"/v1/investigations/{report['id']}")
+    assert store.claim_reviews(report["id"]) == []
+
+
+class Rereader(Positions):
+    """Like the live model: it misreads a commentary line as reporting the claim, until the line is read alone."""
+
+    def __init__(self):
+        super().__init__()
+        self.reread = []
+
+    def sentence_position(self, claim, title, sentence, period=None):
+        self.reread.append(sentence)
+        return "disputes" if "Australia beat India" in sentence else "neutral"
+
+
+COMMENTARY = cup_article("live", "India 226/9 against Australia after Rohit Sharma pulls for four in the 2023 Cricket "
+                                 "World Cup final. Josh Hazlewood bowls.", 19)
+
+
+def test_disagreeing_sources_are_reread_sentence_by_sentence_before_the_answer_calls_it_a_conflict():
+    provider = Rereader()
+    result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=[COMMENTARY, *AUSTRALIA_WON]), provider)
+    assert len(provider.reread) == 3
+    assert [source.claim_position for source in result.sources] == ["neutral", "disputes", "disputes"]
+    assert result.answer.headline == "Retrieved reporting disputes the claim"
+    assert result.brief.points[0].text == ("2 sources dispute the claim, and none reports it as stated. "
+                                           "1 source mentions it without confirming it.")
+    assert any("read again on its own; 1 reading changed" in event.detail for event in result.trace)
+
+
+def test_sources_that_agree_are_not_read_again():
+    provider = Rereader()
+    investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                     articles=AUSTRALIA_WON), provider)
+    assert provider.reread == []

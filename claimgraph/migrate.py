@@ -16,12 +16,18 @@ from dotenv import load_dotenv
 from .engine import build_answer, claim_period
 from .models import InvestigationRequest
 from .models import Report
-from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at
+from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at, verify_conflicts
 from .storage import Store
 
 
 def needs_stance(report: Report) -> bool:
     return report.mode == "live" and any(source.claim_stance is None for source in report.sources)
+
+
+def lacks_positions(report: Report) -> bool:
+    """Live sources the model read before it also said whether each reports or disputes the claim."""
+    return report.mode == "live" and any(source.stance_basis == "model" and source.claim_stance == "addresses"
+                                         and source.claim_position is None for source in report.sources)
 
 
 def analysis_stale(report: Report) -> bool:
@@ -48,18 +54,23 @@ def refresh(report: Report, provider=None, fill_stances: bool = True) -> Report:
     if not report.sources:
         report.analysis_version = ANALYSIS_VERSION
         return report
-    if needs_stance(report) and fill_stances:
-        assess_stances(report.claim, report.sources, provider, skip_assessed=True)
+    try:
+        period = claim_period(InvestigationRequest(claim=report.claim, mode="live"))
+    except ValueError:
+        period = None
+    if fill_stances and (needs_stance(report) or (provider is not None and lacks_positions(report))):
+        assess_stances(report.claim, report.sources, provider, skip_assessed=True,
+                       period=period.label if period else None)
+        verify_conflicts(report.claim, [s for s in report.sources if s.claim_stance in ("addresses", None)], provider,
+                         period.label if period else None)
+        # The answer depends on whether sources report or dispute the claim, so it is rebuilt too.
+        report.answer = build_answer(report.claim, report.sources, report.edges, report.finding.sensitive_claim)
     for source in report.sources:
         if not source.published_at:
             inferred, basis = infer_published_at(source.url, source.text)
             if inferred:
                 source.published_at, source.date_basis = inferred, basis
     report.earliest_available = earliest_on_claim(report.sources)
-    try:
-        period = claim_period(InvestigationRequest(claim=report.claim, mode="live"))
-    except ValueError:
-        period = None
     analysis = analyze(report.claim, report.sources, report.edges, report.warnings, report.discarded_sources,
                        period.label if period else None)
     report.connections, report.upstreams, report.trails = analysis.connections, analysis.upstreams, analysis.trails
@@ -87,7 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     ids = store.ids()
     for identifier in ids:
         report = store.get(identifier)
-        if report is None or not (analysis_stale(report) or (args.stances and needs_stance(report))):
+        if report is None or not (analysis_stale(report)
+                                  or (args.stances and (needs_stance(report) or lacks_positions(report)))):
             continue
         store.update(refresh(report, provider, fill_stances=args.stances))
         updated += 1

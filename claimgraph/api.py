@@ -208,6 +208,17 @@ class ReviewIn(BaseModel):
     reviewer: str = Field(default="", max_length=80)
 
 
+class ClaimReviewIn(BaseModel):
+    """A person's judgement of one claim check. It never changes the report."""
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1, max_length=2048)
+    # Is the page about the claim? If so, does it report it as stated, dispute it, or only mention it?
+    about: Literal["yes", "no", "unsure"]
+    position: Literal["supports", "disputes", "neutral"] | None = None
+    note: str = Field(default="", max_length=500)
+    reviewer: str = Field(default="", max_length=80)
+
+
 class ClaimPreviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     claim: str = Field(min_length=1, max_length=1500)
@@ -381,6 +392,33 @@ def add_review(identifier: UUID, payload: ReviewIn, request: Request):
     if payload.source not in known or payload.target not in known:
         raise HTTPException(422, "Both ends of a reviewed link must be sources in this report")
     return request.app.state.store.add_review(str(identifier), payload.model_dump())
+
+
+@app.get("/v1/investigations/{identifier}/claim-reviews", dependencies=[Depends(authorize)])
+def list_claim_reviews(identifier: UUID, request: Request):
+    find(identifier, request)
+    return {"items": request.app.state.store.claim_reviews(str(identifier))}
+
+
+@app.post("/v1/investigations/{identifier}/claim-reviews", status_code=201, dependencies=[Depends(authorize)])
+def add_claim_review(identifier: UUID, payload: ClaimReviewIn, request: Request):
+    """Record whether a kept or left-out page is really about the claim; the report itself is never changed."""
+    report = find(identifier, request)
+    kept = {str(source.url): source for source in report.sources}
+    left_out = {str(item.url): item for item in report.discarded_sources}
+    if payload.url in kept:
+        source = kept[payload.url]
+        title, position = source.title, source.claim_position
+        predicted = "no" if source.claim_stance in ("related", "unrelated") else "yes"
+    elif payload.url in left_out:
+        title, predicted, position = left_out[payload.url].title, "no", None
+    else:
+        raise HTTPException(422, "The reviewed page must be a source or a left-out result of this report")
+    if payload.position and payload.about != "yes":
+        raise HTTPException(422, "Only a page about the claim can report or dispute it")
+    return request.app.state.store.add_claim_review(str(identifier), {
+        **payload.model_dump(), "title": title, "claim": report.claim,
+        "predicted_about": predicted, "predicted_position": position})
 
 
 @app.get("/v1/investigations/{identifier}/graph", dependencies=[Depends(authorize)])

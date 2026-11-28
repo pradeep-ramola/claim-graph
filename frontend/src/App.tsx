@@ -7,13 +7,16 @@ import { ApiError, claimGraphApi, initialSettings, saveSettings } from "./api";
 import { ClaimsView } from "./ClaimsView";
 import { CompareRuns } from "./CompareRuns";
 import { EvidenceMap, Selection } from "./EvidenceMap";
-import { GLink, buildLinks, buildNodes, linkMeta, readable } from "./graphModel";
+import { GLink, buildLinks, buildNodes, linkMeta, publisherOf, readable } from "./graphModel";
 import { InvestigationProgress } from "./InvestigationProgress";
 import { BriefPanel, LeftOutList, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
 import sample from "../../examples/demo-wire-story.json";
 import type {
-  ApiSettings, ClaimPreview, InvestigationInput, InvestigationJob, Report, ReportListItem, Review, ReviewVerdict,
+  ApiSettings, ClaimPosition, ClaimPreview, ClaimReview, ClaimReviewAbout, InvestigationInput, InvestigationJob, Report,
+  ReportListItem, Review, ReviewVerdict,
 } from "./types";
+
+const positionLabel: Record<ClaimPosition, string> = { supports: "Reports it", disputes: "Disputes it", neutral: "Only mentions it" };
 
 type Tab = "map" | "claims" | "timeline" | "evidence" | "trace";
 type Connection = "checking" | "online" | "offline" | "unconfigured";
@@ -57,6 +60,7 @@ export function App() {
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState<ClaimPreview | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [claimReviews, setClaimReviews] = useState<ClaimReview[]>([]);
   const [previousRuns, setPreviousRuns] = useState<Array<{ id: string; created_at: string }>>([]);
   const [compareWith, setCompareWith] = useState<Report | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -69,7 +73,7 @@ export function App() {
   // Balanced defaults: 3 searches x up to 3 results fill 8 source slots, 3 link
   // follows chase originals, and 8 steps cover both with room for a recovery.
   const [maxSources, setMaxSources] = useState(8);
-  const [maxSearches, setMaxSearches] = useState(3);
+  const [maxSearches, setMaxSearches] = useState(4);
   const [maxExtractions, setMaxExtractions] = useState(3);
   const [maxSteps, setMaxSteps] = useState(8);
   const [maxSeconds, setMaxSeconds] = useState(120);
@@ -128,8 +132,10 @@ export function App() {
     setCompareWith(null);
     setLeftOutOpen(false);
     setReviews([]);
+    setClaimReviews([]);
     setPreviousRuns([]);
     claimGraphApi.reviews(settings, next.id).then((result) => setReviews(result.items)).catch(() => setReviews([]));
+    claimGraphApi.claimReviews(settings, next.id).then((result) => setClaimReviews(result.items)).catch(() => setClaimReviews([]));
     claimGraphApi.claimPreview(settings, next.claim)
       .then((result) => setPreviousRuns(result.previous.filter((item) => item.id !== next.id)))
       .catch(() => setPreviousRuns([]));
@@ -147,6 +153,12 @@ export function App() {
     if (!report) return;
     const saved = await claimGraphApi.addReview(settings, report.id, { source: link.from, target: link.to, verdict, label, note });
     setReviews((items) => [...items, saved]);
+  }
+
+  async function reviewClaim(url: string, about: ClaimReviewAbout, position: ClaimPosition | null) {
+    if (!report) return;
+    const saved = await claimGraphApi.addClaimReview(settings, report.id, { url, about, position });
+    setClaimReviews((items) => [...items, saved]);
   }
 
   async function deleteCurrent() {
@@ -469,10 +481,18 @@ export function App() {
               <div className="claim-answer">
                 <div>
                   <h3>{report.answer.headline}</h3>
-                  {report.answer.evidence[0] ? (
-                    <blockquote><mark>“{readable(report.answer.evidence[0].quote)}”</mark>
-                      <cite>{report.sources.find((source) => source.id === report.answer.evidence[0].source_id)?.title}</cite></blockquote>
-                  ) : <p>{report.answer.explanation}</p>}
+                  {report.answer.evidence.length ? report.answer.evidence.slice(0, 2).map((item) => {
+                    const source = report.sources.find((candidate) => candidate.id === item.source_id);
+                    const title = source && readable(source.title) !== readable(item.quote) ? readable(source.title) : "";
+                    return (
+                      <blockquote key={item.source_id}>
+                        {source?.claim_position && <span className={`position-tag position-${source.claim_position}`}>{positionLabel[source.claim_position]}</span>}
+                        <mark>“{readable(item.quote)}”</mark>
+                        <cite>{publisherOf(source?.url)}{title ? ` · ${title}` : ""}</cite>
+                      </blockquote>
+                    );
+                  }) : <p>{report.answer.explanation}</p>}
+                  {report.answer.status === "disputed" && report.answer.evidence.length > 0 && <p className="answer-note">{report.answer.explanation}</p>}
                 </div>
                 <dl>
                   <div><dt>Sources read</dt><dd>{report.sources.length}</dd></div>
@@ -499,7 +519,7 @@ export function App() {
                   <p><b>No result about this claim was kept.</b> {report.discarded_sources.length
                     ? "These are the results ClaimGraph read and why each was left out."
                     : "The searches returned nothing that could be read."}</p>
-                  {report.discarded_sources.length > 0 && <LeftOutList discarded={report.discarded_sources} />}
+                  {report.discarded_sources.length > 0 && <LeftOutList discarded={report.discarded_sources} reviews={claimReviews} onReview={reviewClaim} />}
                 </div>
               )}
 
@@ -517,7 +537,8 @@ export function App() {
                     <aside className="inspector" aria-live="polite">
                       <button type="button" className="inspector-close" onClick={() => setSelection(null)} aria-label="Close details"><X size={16} /></button>
                       {selectedLink ? <LinkDetail report={report} link={selectedLink} reviews={reviews} onReview={review} />
-                        : selectedNode && <NodeDetail report={report} node={selectedNode} links={links} onSelectLink={(id) => setSelection({ type: "link", id })} />}
+                        : selectedNode && <NodeDetail report={report} node={selectedNode} links={links} onSelectLink={(id) => setSelection({ type: "link", id })}
+                          claimReviews={claimReviews} onClaimReview={reviewClaim} />}
                     </aside>
                   )}
                 </div>
@@ -539,7 +560,7 @@ export function App() {
                   {report.discarded_sources.length > 0 && (
                     <details className="unresolved" open={leftOutOpen} onToggle={(event) => setLeftOutOpen(event.currentTarget.open)}>
                       <summary>{report.discarded_sources.length} result{report.discarded_sources.length === 1 ? "" : "s"} left out</summary>
-                      <LeftOutList discarded={report.discarded_sources} />
+                      <LeftOutList discarded={report.discarded_sources} reviews={claimReviews} onReview={reviewClaim} />
                     </details>
                   )}
                   {report.warnings.length > 0 && (

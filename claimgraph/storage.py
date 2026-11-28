@@ -21,6 +21,13 @@ class Store:
                        "source TEXT NOT NULL, target TEXT NOT NULL, verdict TEXT NOT NULL, label TEXT, note TEXT, "
                        "reviewer TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
             db.execute("CREATE INDEX IF NOT EXISTS reviews_by_report ON reviews(report_id)")
+            # People's corrections of the claim check: is this page about the claim, and does it
+            # report or dispute it? Stored with what the run decided, so accuracy needs no report.
+            db.execute("CREATE TABLE IF NOT EXISTS claim_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                       "report_id TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, claim TEXT NOT NULL, "
+                       "about TEXT NOT NULL, position TEXT, predicted_about TEXT NOT NULL, predicted_position TEXT, "
+                       "note TEXT, reviewer TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+            db.execute("CREATE INDEX IF NOT EXISTS claim_reviews_by_report ON claim_reviews(report_id)")
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -43,6 +50,7 @@ class Store:
         with closing(self.connect()) as db, db:
             removed = db.execute("DELETE FROM reports WHERE id=?", (identifier,)).rowcount
             db.execute("DELETE FROM reviews WHERE report_id=?", (identifier,))
+            db.execute("DELETE FROM claim_reviews WHERE report_id=?", (identifier,))
         return removed > 0
 
     def ids(self) -> list[str]:
@@ -123,6 +131,28 @@ class Store:
             rows = (db.execute(query + " WHERE report_id=? ORDER BY id", (report_id,)) if report_id
                     else db.execute(query + " ORDER BY id")).fetchall()
         return [self._review(row) for row in rows]
+
+    CLAIM_REVIEW_KEYS = ("id", "report_id", "url", "title", "claim", "about", "position", "predicted_about",
+                         "predicted_position", "note", "reviewer", "created_at")
+
+    def add_claim_review(self, report_id: str, review: dict) -> dict:
+        with closing(self.connect()) as db, db:
+            cursor = db.execute(
+                "INSERT INTO claim_reviews(report_id, url, title, claim, about, position, predicted_about, "
+                "predicted_position, note, reviewer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (report_id, review["url"], review["title"], review["claim"], review["about"], review.get("position"),
+                 review["predicted_about"], review.get("predicted_position"), review.get("note") or "",
+                 review.get("reviewer") or ""))
+            row = db.execute(f"SELECT {', '.join(self.CLAIM_REVIEW_KEYS)} FROM claim_reviews WHERE id=?",
+                             (cursor.lastrowid,)).fetchone()
+        return dict(zip(self.CLAIM_REVIEW_KEYS, row, strict=True))
+
+    def claim_reviews(self, report_id: str | None = None) -> list[dict]:
+        query = f"SELECT {', '.join(self.CLAIM_REVIEW_KEYS)} FROM claim_reviews"
+        with closing(self.connect()) as db:
+            rows = (db.execute(query + " WHERE report_id=? ORDER BY id", (report_id,)) if report_id
+                    else db.execute(query + " ORDER BY id")).fetchall()
+        return [dict(zip(self.CLAIM_REVIEW_KEYS, row, strict=True)) for row in rows]
 
     @staticmethod
     def _review(row) -> dict:

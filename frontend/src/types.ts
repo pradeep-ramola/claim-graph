@@ -18,6 +18,8 @@ export interface Source extends Article {
   claim_stance?: "addresses" | "related" | "unrelated" | null;
   claim_quote?: string | null;
   stance_basis?: "model" | "lexical" | null;
+  /** For a source about the claim: does its own account report the claim, dispute it, or only mention it? */
+  claim_position?: ClaimPosition | null;
   /** First Internet Archive capture of an undated page. Context only: the page may have changed since. */
   archived_by?: string | null;
 }
@@ -28,6 +30,9 @@ export interface DiscardedSource {
   reason: string;
   /** Why it was left out; older reports have none. */
   category?: "off_topic" | "different_story" | "earlier_occasion" | "not_an_article" | null;
+  published_at?: string | null;
+  /** The page as it was read, kept so a correction can be re-checked. */
+  text?: string | null;
 }
 
 export interface Finding {
@@ -243,6 +248,25 @@ export interface Review {
   target: string;
   verdict: ReviewVerdict;
   label: Relation | "no_link" | null;
+  note: string;
+  reviewer: string;
+  created_at: string;
+}
+
+export type ClaimPosition = "supports" | "disputes" | "neutral";
+export type ClaimReviewAbout = "yes" | "no" | "unsure";
+
+/** A person's correction of the claim check for one kept or left-out page. */
+export interface ClaimReview {
+  id: number;
+  report_id: string;
+  url: string;
+  title: string;
+  claim: string;
+  about: ClaimReviewAbout;
+  position: ClaimPosition | null;
+  predicted_about: "yes" | "no";
+  predicted_position: ClaimPosition | null;
   note: string;
   reviewer: string;
   created_at: string;

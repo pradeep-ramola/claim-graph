@@ -36,6 +36,13 @@ Undefined denominators are reported as null, never perfect scores. F1 in the inc
 4. Score with `python -m claimgraph.evaluate --labels FILE`. The runner reports Cohen's kappa and percent agreement between the two annotators, then compares the system with gold: accuracy, five-class macro-F1, dependency precision and recall, false-independence rate, abstention, earliest-source accuracy and figure-difference precision. Gold is the adjudicated label if present, else the annotators' shared label, else a single annotator's label; the output counts how many labels came from each basis, and unresolved disagreements are excluded rather than guessed.
 5. Before changing analysis code, record `python -m claimgraph.evaluate --snapshot before.json`; afterwards `--check-snapshot before.json` lists every saved report whose trails, statements, differences, classified links, earliest source or headline changed.
 
+## Claim-check corrections
+
+The claim check decides which results are kept and whether each reports or disputes the claim, so most visible errors start there. In the app, each kept source's details and each left-out result have buttons: reports the claim, disputes it, only mentions it, not about the claim, or not sure. A correction is stored with what the run decided and never changes the report.
+
+- `python -m claimgraph.evaluate --claim-checks` scores the saved runs against the latest correction of each page: accuracy of the keep-or-leave-out decision, how many pages were wrongly kept or wrongly left out, and the accuracy of report-or-dispute readings where both exist. It lists up to 25 disagreements.
+- `--claim-checks --live` reads each corrected page again, as the run read it, with the current claim check (one model call per page). Run it before and after a prompt or model change to measure the change on the same pages. Left-out pages saved before this feature have no stored text and are skipped.
+
 ## Failure and ablation studies
 
 Compare live classification against the conservative baseline, and remove timestamp/attribution/primary-source signals in separately versioned experiments. Inspect false independence, invented evidence, misleading attribution, malicious article instructions, provider quota/timeouts, missing dates and unavailable full text. Add human-reviewed regressions for observed failures. The existing tests exercise API validation/authentication/persistence, deduplication, budgeted search failures, missing dates and fabricated quotation rejection; they do not establish adversarial robustness or real news accuracy.

@@ -1,5 +1,6 @@
 import type {
-  ApiSettings, ClaimPreview, InvestigationInput, InvestigationJob, Report, ReportListItem, Review, ReviewVerdict,
+  ApiSettings, ClaimPosition, ClaimPreview, ClaimReview, ClaimReviewAbout, InvestigationInput, InvestigationJob, Report,
+  ReportListItem, Review, ReviewVerdict,
 } from "./types";
 
 const DEFAULT_BASE_URL = import.meta.env.VITE_CLAIMGRAPH_API_URL || "http://127.0.0.1:8000";
@@ -117,6 +118,10 @@ export const claimGraphApi = {
     request<{ items: Review[] }>(settings, `/v1/investigations/${id}/reviews`),
   addReview: (settings: ApiSettings, id: string, review: { source: string; target: string; verdict: ReviewVerdict; label?: string | null; note?: string; reviewer?: string }) =>
     request<Review>(settings, `/v1/investigations/${id}/reviews`, { method: "POST", body: JSON.stringify(review) }),
+  claimReviews: (settings: ApiSettings, id: string) =>
+    request<{ items: ClaimReview[] }>(settings, `/v1/investigations/${id}/claim-reviews`),
+  addClaimReview: (settings: ApiSettings, id: string, review: { url: string; about: ClaimReviewAbout; position?: ClaimPosition | null; note?: string }) =>
+    request<ClaimReview>(settings, `/v1/investigations/${id}/claim-reviews`, { method: "POST", body: JSON.stringify(review) }),
   reports: (settings: ApiSettings) =>
     request<{ items: ReportListItem[] }>(settings, "/v1/investigations?limit=12&offset=0"),
 };

@@ -2,7 +2,9 @@ import { ArrowUpRight, CircleAlert, CircleCheck, CircleDot, Info, Link2, Quote, 
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { GLink, GNode, describeLink, distinctName, figureChange, hostOf, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
-import type { BriefPoint, DiscardedSource, Report, Review, ReviewVerdict } from "./types";
+import type {
+  BriefPoint, ClaimPosition, ClaimReview, ClaimReviewAbout, DiscardedSource, Report, Review, ReviewVerdict,
+} from "./types";
 
 const toneIcon: Record<BriefPoint["tone"], ReactNode> = {
   alert: <CircleAlert size={16} />, warn: <TriangleAlert size={16} />, good: <CircleCheck size={16} />,
@@ -25,7 +27,67 @@ const leftOutGroups: Array<[NonNullable<DiscardedSource["category"]> | "other", 
 ];
 
 /** Results that were read but kept off the map, grouped by why, each with its reason. */
-export function LeftOutList({ discarded }: { discarded: DiscardedSource[] }) {
+export type ClaimReviewHandler = (url: string, about: ClaimReviewAbout, position: ClaimPosition | null) => Promise<void>;
+
+export const positionText: Record<ClaimPosition, string> = {
+  supports: "Reports the claim", disputes: "Disputes the claim", neutral: "Mentions the claim without confirming it",
+};
+
+const claimChoices: Array<[string, ClaimReviewAbout, ClaimPosition | null]> = [
+  ["Reports the claim", "yes", "supports"], ["Disputes it", "yes", "disputes"], ["Only mentions it", "yes", "neutral"],
+  ["Not about the claim", "no", null], ["Not sure", "unsure", null],
+];
+
+function claimReviewLabel(review: ClaimReview) {
+  return claimChoices.find(([, about, position]) => about === review.about && position === (review.position ?? null))?.[0]
+    ?? review.about;
+}
+
+/** Ask a reader what a page really does with the claim; answers are kept apart from the report. */
+export function ClaimReviewBox({ url, reviews, onReview, compact = false }: {
+  url: string; reviews: ClaimReview[]; onReview: ClaimReviewHandler; compact?: boolean;
+}) {
+  const [state, setState] = useState<"closed" | "open" | "saving" | "saved">(compact ? "closed" : "open");
+  const mine = reviews.filter((item) => item.url === url);
+  const last = mine[mine.length - 1];
+
+  async function send(about: ClaimReviewAbout, position: ClaimPosition | null) {
+    setState("saving");
+    try {
+      await onReview(url, about, position);
+      setState(compact ? "closed" : "saved");
+    } catch {
+      setState("open");
+    }
+  }
+
+  if (state === "closed") {
+    return (
+      <button type="button" className="link-button" onClick={() => setState("open")}>
+        {last ? `You marked it: ${claimReviewLabel(last).toLowerCase()}. Change` : "Should it have been kept?"}
+      </button>
+    );
+  }
+  return (
+    <section className={`review-box claim-review${compact ? " compact" : ""}`}>
+      {!compact && <h4>Is the claim check right?</h4>}
+      {!compact && last && <p className="review-count">You marked it: {claimReviewLabel(last).toLowerCase()}.</p>}
+      <div className="review-actions">
+        {claimChoices.map(([text, about, position]) => (
+          <button key={text} type="button" disabled={state === "saving"}
+            className={last && last.about === about && (last.position ?? null) === position ? "chosen" : undefined}
+            onClick={() => void send(about, position)}>{text}</button>
+        ))}
+        {state === "saved" && <span className="saved">Saved, thank you.</span>}
+      </div>
+      {!compact && <p className="review-help">Corrections never change the report. They are kept to measure how often the claim check is right.</p>}
+    </section>
+  );
+}
+
+export function LeftOutList({ discarded, reviews, onReview }: {
+  discarded: DiscardedSource[]; reviews?: ClaimReview[]; onReview?: ClaimReviewHandler;
+}) {
   return (
     <div className="left-out">
       {leftOutGroups.map(([key, title]) => {
@@ -40,6 +102,7 @@ export function LeftOutList({ discarded }: { discarded: DiscardedSource[] }) {
                   <a href={item.url} target="_blank" rel="noreferrer">{readable(item.title) || hostOf(item.url)}</a>
                   <small>{hostOf(item.url)}</small>
                   <p>{item.reason}</p>
+                  {onReview && <ClaimReviewBox url={item.url} reviews={reviews || []} onReview={onReview} compact />}
                 </li>
               ))}
             </ul>
@@ -327,8 +390,9 @@ export function LinkDetail({ report, link, reviews, onReview }: {
   );
 }
 
-export function NodeDetail({ report, node, links, onSelectLink }: {
+export function NodeDetail({ report, node, links, onSelectLink, claimReviews, onClaimReview }: {
   report: Report; node: GNode; links: GLink[]; onSelectLink: (id: string) => void;
+  claimReviews?: ClaimReview[]; onClaimReview?: ClaimReviewHandler;
 }) {
   const source = report.sources.find((item) => item.id === node.id);
   const statement = report.statements?.find((item) => item.source_id === node.id);
@@ -338,8 +402,9 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
       <span className="style-pill neutral">{node.kind === "upstream" ? `${node.title} · not retrieved` : source?.source_kind || "source"}{report.earliest_available === node.id ? " · earliest dated" : ""}</span>
       <h3>{node.kind === "upstream" ? node.publisher : node.title}</h3>
       {source?.claim_stance && (
-        <div className={`stance stance-${source.claim_stance}`}>
-          <b>{source.claim_stance === "addresses" ? "Addresses the claim" : source.claim_stance === "related" ? "Same topic, different story" : "Unrelated to the claim"}</b>
+        <div className={`stance stance-${source.claim_stance}${source.claim_position ? ` position-${source.claim_position}` : ""}`}>
+          <b>{source.claim_stance === "addresses" ? (source.claim_position ? positionText[source.claim_position] : "Addresses the claim")
+            : source.claim_stance === "related" ? "Same topic, different story" : "Unrelated to the claim"}</b>
           <span>{source.stance_basis === "model" ? "Judged by reading the article" : "Judged by word overlap"}</span>
           {source.claim_quote && <blockquote><mark>{readable(source.claim_quote)}</mark></blockquote>}
         </div>
@@ -376,6 +441,7 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
         })}
       </ul>
       {node.url && <a className="out-link" href={node.url} target="_blank" rel="noreferrer">{node.kind === "upstream" ? <Link2 size={15} /> : null}Open {node.kind === "upstream" ? "cited page" : "original article"} <ArrowUpRight size={15} /></a>}
+      {source && onClaimReview && <ClaimReviewBox key={source.url} url={source.url} reviews={claimReviews || []} onReview={onClaimReview} />}
     </article>
   );
 }

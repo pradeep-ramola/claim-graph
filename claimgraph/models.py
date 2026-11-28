@@ -90,6 +90,9 @@ class Source(Article):
     claim_stance: Literal["addresses", "related", "unrelated"] | None = None
     claim_quote: str | None = None
     stance_basis: Literal["model", "lexical"] | None = None
+    # For a source that addresses the claim: whether its own account reports the claim as
+    # stated (supports), contradicts it (disputes), or only attributes or mentions it (neutral).
+    claim_position: Literal["supports", "disputes", "neutral"] | None = None
     # First Internet Archive capture of an undated page. The page existed by
     # then, so this is an upper bound on publication, never a publication date.
     archived_by: datetime | None = None
@@ -103,6 +106,9 @@ class DiscardedSource(BaseModel):
     # story), earlier_occasion (about an event before the claimed one), not_an_article (a listing,
     # profile or stats page). None on reports saved before categories existed.
     category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article"] | None = None
+    published_at: datetime | None = None
+    # The page as it was read (capped), so a person's correction can be re-checked later.
+    text: str | None = Field(default=None, max_length=20000)
 
 
 class Finding(BaseModel):
@@ -284,6 +290,9 @@ class AgentAction(BaseModel):
     before: date | None = None
     # Search only these sites, for example the outlet an article credits.
     domains: list[str] = Field(default_factory=list, max_length=5)
+    # Other phrasings of the same search, run in the same round: the names as outlets write
+    # them, the event's name, or its outcome.
+    queries: list[str] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="before")
     @classmethod
@@ -292,7 +301,7 @@ class AgentAction(BaseModel):
         if not isinstance(data, dict):
             return data
         data = dict(data)
-        for key in ("urls", "link_ids", "domains"):
+        for key in ("urls", "link_ids", "domains", "queries"):
             if key in data:
                 value = data[key]
                 if value is None:
@@ -310,7 +319,8 @@ class AgentAction(BaseModel):
             raise ValueError("Search actions require a query")
         if self.action == "extract" and not (self.urls or self.link_ids):
             raise ValueError("Extract actions require URLs")
-        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before or self.domains):
+        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before or self.domains
+                                      or self.queries):
             raise ValueError("Stop actions cannot include query or URLs")
         hosts = []
         for value in self.domains:
@@ -319,6 +329,14 @@ class AgentAction(BaseModel):
                 raise ValueError("Search domains must be host names such as reuters.com")
             hosts.append(host)
         self.domains = list(dict.fromkeys(hosts))
+        seen = {" ".join((self.query or "").split()).lower()}
+        phrasings = []
+        for value in self.queries:
+            phrasing = " ".join(str(value).split())[:400]
+            if phrasing and phrasing.lower() not in seen:
+                seen.add(phrasing.lower())
+                phrasings.append(phrasing)
+        self.queries = phrasings
         return self
 
 

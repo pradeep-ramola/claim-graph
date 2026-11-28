@@ -8,6 +8,8 @@ configured live classifier with ``--live``.
     python -m claimgraph.evaluate --runs                # time, cost and outcomes of saved runs
     python -m claimgraph.evaluate --snapshot FILE       # record key analysis facts of saved reports
     python -m claimgraph.evaluate --check-snapshot FILE # list reports whose analysis changed since then
+    python -m claimgraph.evaluate --claim-checks        # claim check vs people's corrections, as the runs decided
+    python -m claimgraph.evaluate --claim-checks --live # the same pages re-checked by the current claim check
 """
 import argparse
 import hashlib
@@ -20,7 +22,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from .engine import conservative_relation, validate_edge
-from .models import Relation, Source
+from .models import Article, InvestigationRequest, Relation, Source
 from .providers import LiveProvider, ProviderError
 
 LABELS = [r.value for r in Relation]
@@ -159,6 +161,82 @@ def synthetic(dataset: Path, live: bool) -> dict:
             "provider_failures": failures, **score(predictions)}
 
 
+def _reviewed_page(store, row: dict) -> tuple[Article | None, str | None]:
+    """The page a person reviewed, as the run read it, and the claim's period."""
+    from .engine import claim_period
+    report = store.get(row["report_id"])
+    if report is None:
+        return None, None
+    try:
+        period = claim_period(InvestigationRequest(claim=report.claim, mode="live"))
+    except ValueError:
+        period = None
+    label = period.label if period else None
+    for source in report.sources:
+        if str(source.url) == row["url"]:
+            return Article(url=source.url, title=source.title, text=source.text, published_at=source.published_at), label
+    for item in report.discarded_sources:
+        if str(item.url) == row["url"] and item.text:
+            return Article(url=item.url, title=item.title, text=item.text, published_at=item.published_at), label
+    return None, label
+
+
+def claim_check_scores(store, provider=None) -> dict:
+    """How often the claim check agreed with people's corrections.
+
+    Without a provider this scores what the saved runs decided. With one, it re-runs the
+    current claim check on each reviewed page as the run read it, to measure a prompt or
+    model change on the same pages. A person's latest review of a page counts.
+    """
+    import inspect
+
+    from .signals import settle_stance, stance_parts
+    latest: dict[tuple[str, str], dict] = {}
+    for row in store.claim_reviews():
+        if row["about"] in ("yes", "no"):
+            latest[(row["report_id"], row["url"])] = row
+    if provider is not None:
+        try:
+            accepts_period = "period" in inspect.signature(provider.claim_stance).parameters
+        except (TypeError, ValueError):
+            accepts_period = False
+    scored, skipped = [], 0
+    for row in latest.values():
+        about, position = row["predicted_about"], row["predicted_position"]
+        if provider is not None:
+            article, period = _reviewed_page(store, row)
+            if article is None:
+                skipped += 1
+                continue
+            options = {"period": period} if period and accepts_period else {}
+            try:
+                stance, quote, position = stance_parts(provider.claim_stance(row["claim"], article, **options))
+            except ProviderError:
+                skipped += 1
+                continue
+            stance, _ = settle_stance(stance, quote, article.text)
+            about, position = ("yes", position) if stance == "addresses" else ("no", None)
+        scored.append({"title": row["title"], "url": row["url"], "labelled": row["about"], "decided": about,
+                       "labelled_position": row["position"], "decided_position": position})
+    agree = sum(item["labelled"] == item["decided"] for item in scored)
+    with_positions = [item for item in scored if item["labelled"] == "yes" == item["decided"]
+                      and item["labelled_position"] and item["decided_position"]]
+    return {
+        "mode": "current claim check" if provider is not None else "as the saved runs decided",
+        "reviewed_pages": len(latest),
+        "scored": len(scored),
+        "skipped": skipped,
+        "about_accuracy": round(agree / len(scored), 3) if scored else None,
+        "wrongly_kept": sum(item["labelled"] == "no" and item["decided"] == "yes" for item in scored),
+        "wrongly_left_out": sum(item["labelled"] == "yes" and item["decided"] == "no" for item in scored),
+        "position_scored": len(with_positions),
+        "position_accuracy": (round(sum(item["labelled_position"] == item["decided_position"] for item in with_positions)
+                                    / len(with_positions), 3) if with_positions else None),
+        "disagreements": [item for item in scored if item["labelled"] != item["decided"] or (
+            item in with_positions and item["labelled_position"] != item["decided_position"])][:25],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv(override=False)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -168,12 +246,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", action="store_true", help="Summarise saved runs in the database")
     parser.add_argument("--snapshot", type=Path, help="Write key analysis facts of saved reports to this file")
     parser.add_argument("--check-snapshot", type=Path, help="Compare saved reports with an earlier snapshot")
+    parser.add_argument("--claim-checks", action="store_true",
+                        help="Score the claim check against people's corrections (add --live to re-check the pages)")
     parser.add_argument("--db", default=os.environ.get("CLAIMGRAPH_DB", "data/claimgraph.sqlite3"))
     args = parser.parse_args(argv)
 
     if args.labels:
         rows = [json.loads(line) for line in args.labels.read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps(evaluate_labels(rows), indent=2))
+        return 0
+    if args.claim_checks:
+        from .storage import Store
+        provider = None
+        if args.live:
+            try:
+                provider = LiveProvider()
+            except ProviderError as error:
+                print(f"Re-checking pages needs live configuration: {error}")
+                return 1
+        print(json.dumps(claim_check_scores(Store(args.db), provider), indent=2, ensure_ascii=False))
         return 0
     if args.runs or args.snapshot or args.check_snapshot:
         from .storage import Store

@@ -18,7 +18,7 @@ from .models import (
 )
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
-ANALYSIS_VERSION = 4
+ANALYSIS_VERSION = 5
 
 # Display name, then aliases. Short upper-case aliases are matched case-sensitively.
 OUTLETS: dict[str, tuple[str, set[str]]] = {
@@ -511,7 +511,57 @@ def settle_stance(stance: str, quote: str | None, text: str) -> tuple[str, str |
     return "related", None
 
 
-def assess_stances(claim: str, sources: list[Source], provider=None, skip_assessed: bool = False) -> dict[str, int]:
+CLAIM_POSITIONS = ("supports", "disputes", "neutral")
+MARKDOWN_IMAGE_OR_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+
+
+def stance_parts(result) -> tuple[str | None, str | None, str | None]:
+    """(stance, quote, position) from a claim check; providers without positions return (stance, quote)."""
+    if not result:
+        return None, None, None
+    stance, quote, *rest = result
+    position = rest[0] if rest and rest[0] in CLAIM_POSITIONS and stance == "addresses" else None
+    if position == "disputes" and _sentence_words(quote) < 6:
+        position = "neutral"  # a dispute is stated in a sentence, never in a score line or a caption
+    return stance, quote, position
+
+
+def verify_conflicts(claim: str, sources: list[Source], provider=None, period: str | None = None) -> list[str]:
+    """When some sources report the claim and others dispute it, judge each quoted sentence on its own.
+
+    Returns the ids of sources whose position changed. Nothing is asked unless the sources disagree.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    positioned = [s for s in sources if s.claim_position in ("supports", "disputes") and s.claim_quote]
+    sides = {s.claim_position for s in positioned}
+    if provider is None or not hasattr(provider, "sentence_position") or sides != {"supports", "disputes"}:
+        return []
+
+    def check(source: Source):
+        try:
+            return source, provider.sentence_position(claim, source.title, source.claim_quote, period)
+        except Exception:  # a failed check keeps the claim check's reading
+            return source, None
+
+    with ThreadPoolExecutor(max_workers=min(4, len(positioned))) as pool:
+        results = list(pool.map(check, positioned))
+    changed = []
+    for source, position in results:
+        if position == "disputes" and _sentence_words(source.claim_quote) < 6:
+            position = "neutral"
+        if position in CLAIM_POSITIONS and position != source.claim_position:
+            source.claim_position = position
+            changed.append(source.id)
+    return changed
+
+
+def _sentence_words(text: str | None) -> int:
+    """Words of two or more letters, reading links and images as their text."""
+    return len(re.findall(r"[A-Za-z]{2,}", MARKDOWN_IMAGE_OR_LINK.sub(r"\1", text or "")))
+
+
+def assess_stances(claim: str, sources: list[Source], provider=None, skip_assessed: bool = False,
+                   period: str | None = None) -> dict[str, int]:
     """Mark each source as addressing the claim, only its topic, or neither.
 
     The model reads each article (in parallel); an "addresses" answer must come
@@ -520,15 +570,26 @@ def assess_stances(claim: str, sources: list[Source], provider=None, skip_assess
     ``skip_assessed``, sources the model already read keep their result.
     """
     from concurrent.futures import ThreadPoolExecutor
-    todo = [s for s in sources if not (skip_assessed and s.stance_basis == "model")]
+    # A source the model already read is read again only to learn whether it reports or disputes the claim.
+    positions = getattr(provider, "reports_position", False)
+    todo = [s for s in sources if not (skip_assessed and s.stance_basis == "model" and not (
+        positions and s.claim_stance == "addresses" and s.claim_position is None))]
     for source in todo:
-        source.claim_stance, source.claim_quote = lexical_stance(claim, source)
-        source.stance_basis = "lexical"
+        if source.stance_basis != "model":
+            source.claim_stance, source.claim_quote = lexical_stance(claim, source)
+            source.stance_basis, source.claim_position = "lexical", None
     if todo and provider is not None and hasattr(provider, "claim_stance") \
             and getattr(provider, "classification_available", True):
+        import inspect
+        try:
+            accepts_period = "period" in inspect.signature(provider.claim_stance).parameters
+        except (TypeError, ValueError):
+            accepts_period = False
+        options = {"period": period} if period and accepts_period else {}
+
         def check(source):
             try:
-                return source, provider.claim_stance(claim, source)
+                return source, provider.claim_stance(claim, source, **options)
             except Exception:  # one failed check must not sink the report
                 return source, None
 
@@ -537,8 +598,10 @@ def assess_stances(claim: str, sources: list[Source], provider=None, skip_assess
         for source, result in results:
             if result is None:
                 continue
-            stance, quote = settle_stance(result[0], result[1], source.text)
+            stance, quote, position = stance_parts(result)
+            stance, quote = settle_stance(stance, quote, source.text)
             source.claim_stance, source.claim_quote, source.stance_basis = stance, quote, "model"
+            source.claim_position = position if stance == "addresses" else None
     counts = {"addresses": 0, "related": 0, "unrelated": 0}
     for source in sources:
         counts[source.claim_stance or "addresses"] += 1
@@ -702,6 +765,34 @@ def _left_out_summary(discarded: list[DiscardedSource], period: str | None) -> s
     return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1] if parts else ""
 
 
+def _position_point(sources: list[Source]) -> BriefPoint | None:
+    """How many sources about the claim report it, dispute it, or only mention it, as the model read them."""
+    supporting = [s for s in sources if s.claim_position == "supports"]
+    disputing = [s for s in sources if s.claim_position == "disputes"]
+    mentioning = [s for s in sources if s.claim_position == "neutral"]
+
+    def count(group: list[Source], one: str, several: str) -> str:
+        return f"{len(group)} source{'' if len(group) == 1 else 's'} {one if len(group) == 1 else several}"
+
+    if supporting and disputing:
+        text = (f"{count(supporting, 'reports', 'report')} the claim and {count(disputing, 'disputes', 'dispute')} "
+                "it. Read both sides before relying on it.")
+        tone, ids = "alert", [s.id for s in disputing + supporting]
+    elif disputing:
+        text = f"{count(disputing, 'disputes', 'dispute')} the claim, and none reports it as stated."
+        tone, ids = "alert", [s.id for s in disputing]
+    elif supporting:
+        text = f"{count(supporting, 'reports', 'report')} the claim; none disputes it."
+        tone, ids = "info", [s.id for s in supporting]
+    elif mentioning:
+        text, tone, ids = "", "info", [s.id for s in mentioning]
+    else:
+        return None
+    if mentioning:
+        text = (text + " " if text else "") + f"{count(mentioning, 'mentions', 'mention')} it without confirming it."
+    return BriefPoint(tone=tone, source_ids=ids, text=text)
+
+
 def build_brief(claim: str, sources: list[Source], edges: list[Edge], connections: list[Connection],
                 upstreams: list[Upstream], trails: list[EvidenceTrail], warnings: list[str],
                 differences: list[ClaimDifference] | None = None,
@@ -799,6 +890,10 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
                 "That does not make them independent; it means the trail is not visible in this evidence.")
     else:
         lede = "At least two sources are needed to say anything about how a claim spread."
+
+    position_point = _position_point(sources)
+    if position_point:
+        points.append(position_point)
 
     anchors = {t.anchor_id for t in trails}
     for upstream in sorted(upstreams, key=lambda u: -len(u.cited_by))[:2]:

@@ -17,8 +17,9 @@ from .models import (
 )
 from .providers import Provider, ProviderError
 from .signals import (
-    ANALYSIS_VERSION, GENERIC_HOST_LABELS, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances,
+    ANALYSIS_VERSION, ASSET_PATH, GENERIC_HOST_LABELS, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances,
     detect_connections, earliest_on_claim, infer_published_at, registrable_label, settle_stance, shared_passage,
+    stance_parts, verify_conflicts,
 )
 from .statements import build_statements, compare_statements, extract_statement
 from .workflow import WorkflowState
@@ -125,9 +126,9 @@ SECTION_WORDS = frozenset(
 
 def is_listing_url(url) -> bool:
     """Pages that are never an account of one event: author, tag, profile, stats or fixture pages, homepages,
-    section fronts such as /sports/cricket, and site pages such as terms or contact."""
+    section fronts such as /sports/cricket, site pages such as terms or contact, and image, script or media files."""
     parts = urlsplit(str(url))
-    if INDEX_PATH.search(parts.path):
+    if INDEX_PATH.search(parts.path) or ASSET_PATH.search(parts.path):
         return True
     segments = [segment for segment in parts.path.split("/") if segment]
     if not segments:
@@ -295,13 +296,76 @@ def build_finding(sources: list[Source], edges: list[Edge], discarded_count: int
     )
 
 
+def _counted(count: int, one: str, several: str) -> str:
+    return f"{count} source{'' if count == 1 else 's'} {one if count == 1 else several}"
+
+
+def _answer_from_positions(claim: str, sources: list[Source], positioned: list[Source], edges: list[Edge],
+                           sensitive: bool, kind_rank: dict) -> ClaimAnswer:
+    """The answer from the model's reading of each source: reports the claim, disputes it, or only mentions it."""
+    subject = "allegation" if sensitive else "claim"
+    caveat = ("This shows what the sources report, not that the allegation is true; human review is required."
+              if sensitive else "This shows what the sources report, not independent confirmation or truth.")
+    if not re.search(r"\b(?:19|20)\d{2}\b", claim):
+        caveat += " The claim has no year, so confirm that this is the intended event."
+    supporting = [s for s in positioned if s.claim_position == "supports"]
+    disputing = [s for s in positioned if s.claim_position == "disputes"]
+    mentioning = [s for s in positioned if s.claim_position == "neutral"]
+
+    def best(group: list[Source]) -> Source:
+        return max(group, key=lambda s: (kind_rank[s.source_kind], s.relevance_score, -sources.index(s)))
+
+    def quoted(source: Source) -> Evidence:
+        return Evidence(source_id=source.id, quote=source.claim_quote[:1000])
+
+    also = (f" {_counted(len(mentioning), 'mentions', 'mention')} it without confirming it."
+            if mentioning and (supporting or disputing) else "")
+    if supporting and disputing:
+        return ClaimAnswer(
+            status=AnswerStatus.disputed,
+            headline=f"Retrieved reporting conflicts on this {subject}",
+            explanation=(f"{_counted(len(supporting), 'reports', 'report')} the {subject} and "
+                         f"{_counted(len(disputing), 'disputes', 'dispute')} it; read both before relying on it."
+                         f"{also} {caveat}"),
+            evidence=[quoted(best(supporting)), quoted(best(disputing))],
+        )
+    if disputing:
+        return ClaimAnswer(
+            status=AnswerStatus.disputed,
+            headline=f"Retrieved reporting disputes the {subject}",
+            explanation=(f"{_counted(len(disputing), 'disputes', 'dispute')} the {subject}, and none reports it "
+                         f"as stated.{also} {caveat}"),
+            evidence=[quoted(best(disputing))],
+        )
+    if supporting:
+        contradicted = any(edge.relation == Relation.contradiction for edge in edges)
+        return ClaimAnswer(
+            status=AnswerStatus.disputed if contradicted else AnswerStatus.reported,
+            headline=(f"Retrieved reporting conflicts on this {subject}" if contradicted
+                      else f"Retrieved reporting states the {subject}"),
+            explanation=(f"{_counted(len(supporting), 'reports', 'report')} the {subject}; none disputes it."
+                         + (" Two sources contradict each other on some detail; the map shows where."
+                            if contradicted else "") + f"{also} {caveat}"),
+            evidence=[quoted(best(supporting))],
+        )
+    return ClaimAnswer(
+        status=AnswerStatus.inconclusive,
+        headline=f"Retrieved reporting mentions the {subject} without confirming it",
+        explanation=(f"{_counted(len(mentioning), 'mentions', 'mention')} the {subject}, but none reports it as "
+                     f"happening or disputes it. {caveat}"),
+        evidence=[quoted(best(mentioning))],
+    )
+
+
 def build_answer(claim: str, sources: list[Source], edges: list[Edge],
                  sensitive: bool) -> ClaimAnswer:
     """Summarize what retained sources directly say without turning repetition into truth.
 
-    The selected quotation is always an exact substring of a retained article.
-    This is deliberately lexical: semantic truth assessment remains a separate,
-    evidence-gated task for BullsAI or a human reviewer.
+    When the model read the sources, its verdicts decide: each source about the claim
+    reports it as stated, disputes it, or only mentions it, and the answer quotes the
+    sentence the model named. Word overlap cannot tell "India beat Australia" from
+    "Australia beat India", so it is used only when no such verdict exists. Every
+    quotation is an exact substring of a retained article.
     """
     def answer_terms(value: str) -> set[str]:
         return {ANSWER_TERM_ALIASES.get(term, term) for term in claim_terms(value)}
@@ -314,6 +378,10 @@ def build_answer(claim: str, sources: list[Source], edges: list[Edge],
         SourceKind.other: 1,
         SourceKind.reference: 0,
     }
+    positioned = [item for item in sources if item.stance_basis == "model" and item.claim_stance == "addresses"
+                  and item.claim_position and item.claim_quote and item.claim_quote in item.text]
+    if positioned:
+        return _answer_from_positions(claim, sources, positioned, edges, sensitive, kind_rank)
     for source_index, source in enumerate(sources):
         for sentence_index, raw_sentence in enumerate(re.split(r"(?<=[.!?])\s+|\n+", source.text)):
             quote = raw_sentence.strip().lstrip("#*>- ").strip()
@@ -635,7 +703,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     off_claim_kept = 0
     earlier_search_done = False
     searched_domains: set[str] = set()
-    stance_checked: dict[str, tuple[str, str | None]] = {}
+    searched_queries: set[tuple] = set()
+    fallback_actions: list[AgentAction] = []  # actions the conservative policy chose, not the planner
+    stance_checked: dict[str, tuple] = {}
     pending = list(request.articles)
     stop = "evidence_exhausted"
     initial_query = " ".join(filter(None, [request.claim, request.context,
@@ -687,7 +757,8 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         stance_parameters = {}
 
     def leave_out(article: Article, category: str, reason: str, detail: str):
-        discarded_sources.append(DiscardedSource(url=article.url, title=article.title, reason=reason, category=category))
+        discarded_sources.append(DiscardedSource(url=article.url, title=article.title, reason=reason, category=category,
+                                                 published_at=article.published_at, text=article.text[:20000] or None))
         event("discard_irrelevant", f"{detail}: {article.title[:150]}", WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
     reads_claims = request.mode == "live" and provider is not None and hasattr(provider, "claim_stance")
 
@@ -706,6 +777,29 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                   WorkflowState.SEARCH, WorkflowState.INSPECT)
         return [a.model_copy(update={"published_at": found[str(a.url)], "date_basis": "metadata"})
                 if str(a.url) in found else a for a in articles]
+
+    def search_round(phrasings: list[str], limit: int, options: dict) -> list[Article]:
+        """Search several phrasings at once; results alternate so each phrasing's best come first."""
+        def run(phrasing: str):
+            try:
+                return provider.search(phrasing, limit, **options), None
+            except ProviderError as error:
+                return [], error
+
+        with ThreadPoolExecutor(max_workers=len(phrasings)) as pool:
+            outcomes = list(pool.map(run, phrasings))
+        failures = [error for _, error in outcomes if error]
+        if len(failures) == len(outcomes):
+            raise failures[0]
+        warnings.extend(str(error) for error in failures)
+        batches = [found for found, _ in outcomes]
+        merged, seen = [], set()
+        for rank in range(max(len(batch) for batch in batches)):
+            for batch in batches:
+                if rank < len(batch) and canonical(batch[rank].url) not in seen:
+                    seen.add(canonical(batch[rank].url))
+                    merged.append(batch[rank])
+        return merged
 
     def read_claims(articles: list[Article]):
         """Check new candidates against the claim in parallel, before any of them takes a source slot."""
@@ -808,6 +902,11 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         return notes
 
     def fallback_action(reason):
+        action = conservative_action(reason)
+        fallback_actions.append(action)
+        return action
+
+    def conservative_action(reason):
         urls = allowed_urls()
         if urls and extractions < request.max_extractions and hasattr(provider, "extract"):
             return AgentAction(action="extract", urls=urls[:5], reason=reason)
@@ -931,13 +1030,26 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         stop = "search_budget"
                         break
                 if action.action == "search":
-                    searches += 1
                     before = action.before if action.before and "before" in search_parameters else None
                     domains = action.domains if action.domains and "domains" in search_parameters else []
-                    event("search", f"Search {searches}: {action.query}"
-                          + (f" — published before {before.isoformat()}" if before else "")
-                          + (f" — on {', '.join(domains)}" if domains else ""),
-                          WorkflowState.PLAN, WorkflowState.SEARCH)
+                    if not searches and not sources:
+                        domains = []  # nothing is known yet about who covered it, so the first round searches every site
+                    signature = (" ".join(action.query.lower().split()), tuple(sorted(domains)), before)
+                    if signature in searched_queries and not any(action is item for item in fallback_actions):
+                        event("recover", "The planner repeated an earlier search, so it was not run again.",
+                              WorkflowState.PLAN, WorkflowState.RECOVER)
+                        continue
+                    searches += 1
+                    # Other phrasings run in the same round, as long as two searches stay for follow-ups.
+                    extra = action.queries[:max(0, min(2, request.max_searches - searches - 2))]
+                    phrasings = [action.query, *extra]
+                    for offset, phrasing in enumerate(phrasings):
+                        searches += 1 if offset else 0
+                        event("search", f"Search {searches}: {phrasing}"
+                              + (f" — published before {before.isoformat()}" if before else "")
+                              + (f" — on {', '.join(domains)}" if domains else "")
+                              + (" — same round" if offset else ""),
+                              WorkflowState.PLAN, WorkflowState.SEARCH)
                     try:
                         remaining_sources = request.max_sources - on_claim_count()
                         follow_up_available = (
@@ -961,7 +1073,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                                 # A month or year without a day: search from the start of that period.
                                 options.update(since=period.start - timedelta(days=2),
                                                until=min(period.end + timedelta(days=90), today))
-                        pending = provider.search(action.query, search_limit, **options)
+                        pending = (provider.search(action.query, search_limit, **options) if len(phrasings) == 1
+                                   else search_round(phrasings, search_limit, options))
+                        searched_queries.add(signature)  # only a search that ran; a failed one may be retried
                         pending = with_page_dates(pending)
                         read_claims(pending)
                     except ProviderError as error:
@@ -1042,9 +1156,11 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                           f"Its account of the claim is dated {first.day} {first:%B} {first.year}, outside {period.label}.",
                           f"Excluded, dated outside {period.label}")
                 continue
-        stance = quote = None
+        stance = quote = position = None
         if url in stance_checked:
-            stance, quote = settle_stance(*stance_checked[url], article.text)
+            stance, quote, position = stance_parts(stance_checked[url])
+            stance, quote = settle_stance(stance, quote, article.text)
+            position = position if stance == "addresses" else None
             if stance != "addresses":
                 if off_claim_kept >= MAX_OFF_CLAIM:
                     leave_out(article, "different_story" if stance == "related" else "off_topic",
@@ -1058,7 +1174,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         source_kind=source_kind(article, request.claim),
                         relevance_score=relevance_score,
                         matched_claim_terms=matched_terms,
-                        claim_stance=stance, claim_quote=quote,
+                        claim_stance=stance, claim_quote=quote, claim_position=position,
                         stance_basis="model" if stance else None)
         sources.append(source)
         event("inspect", f"{source.id}: {url}", WorkflowState.INSPECT,
@@ -1066,6 +1182,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if stance:
             verdict = {"addresses": "addresses the claim", "related": "covers the topic but not this claim",
                        "unrelated": "does not address the claim"}[stance]
+            if stance == "addresses" and position:
+                verdict += {"supports": " and reports it", "disputes": " and disputes it",
+                            "neutral": " but only mentions it"}[position]
             event("check_claim", f"{source.id} {verdict} (read by the model)"
                   + ("." if on_claim(source) else "; kept for context, not compared and not counted."),
                   WorkflowState.INSPECT, WorkflowState.COMPARE if on_claim(source) else WorkflowState.BUDGET_CHECK)
@@ -1220,16 +1339,23 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     if stop == "cancelled":
         warnings.append("The investigation was cancelled before its budgets were used; the evidence is partial.")
     finding = build_finding(sources, edges, len(discarded_sources), sensitive)
-    answer = build_answer(request.claim, sources, edges, sensitive)
     lineages = build_lineages(sources, edges, groups)
     if request.mode == "live" and sources:
-        counts = assess_stances(request.claim, sources, provider, skip_assessed=True)
+        counts = assess_stances(request.claim, sources, provider, skip_assessed=True,
+                                period=period.label if period else None)
         event("check_claim",
               f"{counts['addresses']} of {len(sources)} source(s) address the claim itself; "
               f"{counts['related']} only share its topic; {counts['unrelated']} are unrelated.",
               WorkflowState.FINALIZE, WorkflowState.FINALIZE)
         if counts["addresses"] == 0:
             warnings.append("No retrieved source addresses the claim itself; related coverage is shown for context only.")
+        on_claim_sources = [source for source in sources if on_claim(source)]
+        if stop != "cancelled" and len({s.claim_position for s in on_claim_sources} & {"supports", "disputes"}) == 2:
+            changed = verify_conflicts(request.claim, on_claim_sources, provider, period.label if period else None)
+            event("check_claim", f"Sources disagree, so each quoted sentence was read again on its own; "
+                  f"{len(changed)} reading{'s' if len(changed) != 1 else ''} changed.",
+                  WorkflowState.FINALIZE, WorkflowState.FINALIZE)
+    answer = build_answer(request.claim, sources, edges, sensitive)
     undated = [source for source in sources if on_claim(source) and not source.published_at]
     if request.mode == "live" and undated and hasattr(provider, "archive_dates") and stop != "cancelled":
         try:
