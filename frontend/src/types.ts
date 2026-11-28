@@ -26,6 +26,8 @@ export interface DiscardedSource {
   url: string;
   title: string;
   reason: string;
+  /** Why it was left out; older reports have none. */
+  category?: "off_topic" | "different_story" | "earlier_occasion" | "not_an_article" | null;
 }
 
 export interface Finding {

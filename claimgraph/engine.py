@@ -1,3 +1,4 @@
+import calendar
 import hashlib
 import inspect
 import logging
@@ -5,7 +6,8 @@ import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -18,7 +20,7 @@ from .signals import (
     ANALYSIS_VERSION, GENERIC_HOST_LABELS, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances,
     detect_connections, earliest_on_claim, infer_published_at, registrable_label, settle_stance, shared_passage,
 )
-from .statements import build_statements, compare_statements
+from .statements import build_statements, compare_statements, extract_statement
 from .workflow import WorkflowState
 
 
@@ -104,7 +106,35 @@ def source_kind(article: Article, claim: str) -> SourceKind:
     return SourceKind.reporting if article.author else SourceKind.other
 
 
-INDEX_PATH = re.compile(r"/(author|authors|tag|tags|topic|topics|hub|category|categories|section|search|people|profile)(/|$)", re.I)
+INDEX_PATH = re.compile(
+    r"/(author|authors|tag|tags|topic|topics|hub|category|categories|section|search|people|profile|profiles|"
+    r"player|players|player-profile|squad|squads|team|teams|stats|statistics|career-stats|fixtures|fixtures-results|"
+    r"fixtures-and-results|results-fixtures|schedule|points-table|"
+    r"rankings)(/|$)", re.I)
+
+
+UTILITY_PAGE = re.compile(
+    r"(terms|terms-of-use|terms-of-service|terms-and-conditions|termsandconditions?|privacy|privacy-policy|cookies?|"
+    r"cookie-policy|about|about-us|contact|contact-us|careers|advertise|subscribe|subscription|newsletters?|login|"
+    r"signin|sign-in|register|help|faq|sitemap|feedback|disclaimer|accessibility)(\.\w+)?", re.I)
+SECTION_WORDS = frozenset(
+    "news latest top world india us uk business economy markets money tech technology science health politics opinion "
+    "sport sports cricket football tennis entertainment lifestyle travel auto education city videos video photos live"
+    .split())
+
+
+def is_listing_url(url) -> bool:
+    """Pages that are never an account of one event: author, tag, profile, stats or fixture pages, homepages,
+    section fronts such as /sports/cricket, and site pages such as terms or contact."""
+    parts = urlsplit(str(url))
+    if INDEX_PATH.search(parts.path):
+        return True
+    segments = [segment for segment in parts.path.split("/") if segment]
+    if not segments:
+        return not parts.query  # a homepage, but not a page addressed by query such as /?p=1234
+    if UTILITY_PAGE.fullmatch(segments[-1]):
+        return True
+    return len(segments) <= 2 and all(segment.lower() in SECTION_WORDS for segment in segments)
 
 
 def is_index_page(article: Article, claim: str) -> bool:
@@ -125,6 +155,65 @@ CLAIM_DATE = re.compile(
     r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b", re.I)
 MONTH_NUMBERS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+
+
+DAY_MONTH_DATE = re.compile(
+    r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+((?:19|20)\d{2})\b",
+    re.I)
+MONTH_YEAR = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+((?:19|20)\d{2})\b", re.I)
+# Wording that puts the claim's date in the future ("will close starting March 2026"): coverage
+# published before that date can still report it, so the date is not used to reject sources.
+FUTURE_WORDING = re.compile(
+    r"\b(will|shall|would|plans?|planned|planning|scheduled|set to|expected to|expects to|upcoming|starting|starts|"
+    r"begins|to begin|to start|forecast|projected|aims? to|intends? to)\b", re.I)
+
+
+@dataclass(frozen=True)
+class ClaimPeriod:
+    """When the claimed event happened, as the claim itself states it."""
+    start: date
+    end: date
+    label: str
+
+
+def claim_period(request: InvestigationRequest) -> ClaimPeriod | None:
+    """The day, month or year a past-event claim names, or None.
+
+    "India lost to Sri Lanka in Nov 2026" gives November 2026; "on March 18, 2024"
+    gives that day; a lone year gives that year. A claim worded about the future
+    ("will close starting March 2026") gives None, because earlier coverage can
+    report a planned event.
+    """
+    if FUTURE_WORDING.search(request.claim):
+        return None
+    if request.approximate_date:
+        day = request.approximate_date
+        return ClaimPeriod(day - timedelta(days=3), day + timedelta(days=3), f"around {day.day} {day:%B} {day.year}")
+    text = f"{request.claim} {request.context}"
+    if found := CLAIM_DATE.search(text):
+        try:
+            day = date(int(found[3]), MONTH_NUMBERS[found[1][:3].lower()], int(found[2]))
+            return ClaimPeriod(day, day, f"{day.day} {day:%B} {day.year}")
+        except ValueError:
+            pass
+    if found := DAY_MONTH_DATE.search(text):
+        try:
+            day = date(int(found[3]), MONTH_NUMBERS[found[2][:3].lower()], int(found[1]))
+            return ClaimPeriod(day, day, f"{day.day} {day:%B} {day.year}")
+        except ValueError:
+            pass
+    if found := MONTH_YEAR.search(text):
+        year, month = int(found[2]), MONTH_NUMBERS[found[1][:3].lower()]
+        return ClaimPeriod(date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1]),
+                           f"{calendar.month_name[month]} {year}")
+    years = sorted({int(year) for year in re.findall(r"\b((?:19|20)\d{2})\b", text)})
+    if len(years) == 1:
+        return ClaimPeriod(date(years[0], 1, 1), date(years[0], 12, 31), str(years[0]))
+    return None
+
+
+def outside_period(day: date, period: ClaimPeriod, slack: int = 1) -> bool:
+    return day < period.start - timedelta(days=slack) or day > period.end + timedelta(days=slack)
 
 
 def event_time_hint(request: InvestigationRequest) -> tuple[date | None, bool]:
@@ -244,6 +333,27 @@ def build_answer(claim: str, sources: list[Source], edges: list[Edge],
             candidates.append((rank, source, quote, len(matched)))
 
     if not candidates:
+        # The claim check quotes the exact sentence in which a source addresses the claim. It stands in when no
+        # sentence repeats the claim's own words (a claim may say "srilanka" where reports say "Sri Lanka").
+        # Addressing a claim includes disputing it, so the wording says what the source does, not that it agrees.
+        checked = [item for item in sources if item.claim_stance == "addresses" and item.stance_basis == "model"
+                   and item.claim_quote and item.claim_quote in item.text]
+        if checked:
+            source = max(checked, key=lambda item: (kind_rank[item.source_kind], item.relevance_score,
+                                                     -sources.index(item)))
+            disputed = any(edge.relation == Relation.contradiction for edge in edges)
+            subject = "allegation" if sensitive else "claim"
+            caveat = ("It shows what the source reports, not that the allegation is true; human review is required."
+                      if sensitive else "It shows what the source reports, not independent confirmation or truth.")
+            return ClaimAnswer(
+                status=AnswerStatus.disputed if disputed else AnswerStatus.reported,
+                headline=(f"Retrieved reporting conflicts on this {subject}" if disputed
+                          else f"Retrieved reporting addresses the {subject}"),
+                explanation=(f"The claim check found where {source.title} addresses the {subject}; read the sentence "
+                             f"to see whether it reports or disputes it. {caveat}"
+                             + (" Other retained evidence includes a verified contradiction." if disputed else "")),
+                evidence=[Evidence(source_id=source.id, quote=source.claim_quote[:1000])],
+            )
         return ClaimAnswer(
             explanation=(
                 "Sources were retained for lineage analysis, but none contained a sufficiently direct, "
@@ -474,7 +584,7 @@ def build_lineages(sources: list[Source], edges: list[Edge],
 ProgressCallback = Callable[[Event, list[Source], list[Edge]], None]
 CancelCheck = Callable[[], bool]
 # Off-topic sources the model has read are kept for context, up to this many; they never use source slots.
-MAX_OFF_CLAIM = 3
+MAX_OFF_CLAIM = 0  # off-topic pages are left out (listed with a reason), never kept on the map
 # A verbatim passage this long rules out independence on its own.
 FAST_TRACK_SHARED_WORDS = 40
 audit = logging.getLogger("claimgraph.audit")
@@ -564,10 +674,21 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             progress_callback(last, list(sources), list(edges))
 
     time_hint = event_time_hint(request)
+    period = claim_period(request)
+    today = datetime.now(UTC).date()
     try:
         search_parameters = inspect.signature(provider.search).parameters if provider else {}
     except (TypeError, ValueError):
         search_parameters = {}
+    try:
+        stance_parameters = inspect.signature(provider.claim_stance).parameters \
+            if provider is not None and hasattr(provider, "claim_stance") else {}
+    except (TypeError, ValueError):
+        stance_parameters = {}
+
+    def leave_out(article: Article, category: str, reason: str, detail: str):
+        discarded_sources.append(DiscardedSource(url=article.url, title=article.title, reason=reason, category=category))
+        event("discard_irrelevant", f"{detail}: {article.title[:150]}", WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
     reads_claims = request.mode == "live" and provider is not None and hasattr(provider, "claim_stance")
 
     def with_page_dates(articles: list[Article]) -> list[Article]:
@@ -591,13 +712,15 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if not reads_claims or not getattr(provider, "classification_available", True):
             return
         todo = [a for a in articles if canonical(a.url) not in visited and canonical(a.url) not in stance_checked
-                and assess_relevance(request.claim, a)[0] and not is_index_page(a, request.claim)]
+                and assess_relevance(request.claim, a)[0] and not is_index_page(a, request.claim)
+                and not (period and a.published_at and a.published_at.date() < period.start - timedelta(days=1))]
         if not todo:
             return
+        options = {"period": period.label} if period and "period" in stance_parameters else {}
 
         def check(article: Article):
             try:
-                return canonical(article.url), provider.claim_stance(request.claim, article)
+                return canonical(article.url), provider.claim_stance(request.claim, article, **options)
             except Exception:  # one failed check must not stop the investigation
                 return canonical(article.url), None
 
@@ -610,7 +733,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         seeded = {canonical(url) for url in request.seed_urls}
         candidates = [str(url) for url in request.seed_urls]
         candidates.extend(str(link) for source in sources if on_claim(source) for link in source.links)
-        unique = list(dict.fromkeys(url for url in candidates if canonical(url) not in visited))
+        # Listing, profile and stats pages are never followed: they cannot report one event.
+        unique = list(dict.fromkeys(url for url in candidates
+                                    if canonical(url) not in visited and not is_listing_url(url)))
 
         def evidence_priority(url: str):
             parts = urlsplit(url)
@@ -651,6 +776,12 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         notes = []
         if not relevant:
             notes.append("No retrieved source addresses the claim yet.")
+            near = [item for item in discarded_sources if item.category == "different_story"]
+            if near:
+                titles = "; ".join(f'"{item.title[:100]}"' for item in near[-3:])
+                notes.append(f"{len(near)} result(s) covered the topic but not the claim, such as {titles}. If they "
+                             "preview or mention the claimed event, search for reports of its outcome, naming the "
+                             "event exactly as they do.")
         elif not any(source.source_kind == SourceKind.primary for source in relevant):
             notes.append("No primary source (official site, filing or statement) has been retrieved.")
         undated = [source.id for source in relevant if not source.published_at]
@@ -664,6 +795,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             if names:
                 notes.append("Credited or linked but not retrieved: " + "; ".join(names)
                              + ". An outlet's own coverage can be searched with domains set to its site.")
+        if period:
+            notes.append(f"The claim concerns {period.label}; results published before it describe an earlier "
+                         "occasion and are left out, so search for coverage of that period.")
         known = earliest_known()
         if known and not earlier_search_done:
             notes.append(f"Earliest dated source so far: {known.isoformat()}. Earlier coverage may exist; "
@@ -714,6 +848,10 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 "steps": request.max_steps - steps,
             },
             "recent_trace": [item.model_dump(mode="json") for item in trace[-6:]],
+            "left_out": [{"title": item.title[:160], "why": item.category or "off_topic"}
+                         for item in discarded_sources[-8:]],
+            "today": today.isoformat(),
+            "claim_period": period.label if period else None,
             "context": request.context,
             "approximate_date": str(request.approximate_date) if request.approximate_date else None,
         }
@@ -814,8 +952,15 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                         if before:
                             earlier_search_done = True
                             options["before"] = before
-                        elif time_hint[1] and "past_event" in search_parameters:
-                            options.update(published_near=time_hint[0], past_event=True)
+                            if period and "since" in search_parameters:
+                                options["since"] = period.start - timedelta(days=2)
+                        else:
+                            if time_hint[1] and "past_event" in search_parameters:
+                                options.update(published_near=time_hint[0], past_event=True)
+                            if period and not time_hint[0] and "since" in search_parameters:
+                                # A month or year without a day: search from the start of that period.
+                                options.update(since=period.start - timedelta(days=2),
+                                               until=min(period.end + timedelta(days=90), today))
                         pending = provider.search(action.query, search_limit, **options)
                         pending = with_page_dates(pending)
                         read_claims(pending)
@@ -865,12 +1010,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         visited.add(url)
         relevant, relevance_score, matched_terms = assess_relevance(request.claim, article)
         if request.mode == "live" and relevant and is_index_page(article, request.claim):
-            discarded_sources.append(DiscardedSource(
-                url=article.url, title=article.title,
-                reason="Section, tag or author index page rather than an article about the claim.",
-            ))
-            event("discard_irrelevant", f"Excluded index page: {article.title[:160]}",
-                  WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+            leave_out(article, "not_an_article",
+                      "A listing, section, profile or stats page rather than an article about the claim.",
+                      "Excluded listing page")
             continue
         # Date precedence: supplied > page metadata > URL > search provider > labelled byline.
         if article.date_basis not in ("supplied", "metadata"):
@@ -878,26 +1020,37 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             if inferred and (basis == "url" or not article.published_at):
                 article = article.model_copy(update={"published_at": inferred, "date_basis": basis})
         if request.mode == "live" and not relevant:
-            discarded_sources.append(DiscardedSource(
-                url=article.url,
-                title=article.title,
-                reason="The title, domain, and article lead did not contain enough claim-specific terms.",
-            ))
-            event("discard_irrelevant", f"Excluded off-topic result: {article.title[:160]}",
-                  WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+            leave_out(article, "off_topic",
+                      "The title, domain, and article lead did not contain enough claim-specific terms.",
+                      "Excluded off-topic result")
             continue
+        if period and article.published_at and article.published_at.date() < period.start - timedelta(days=1):
+            published = article.published_at
+            leave_out(article, "earlier_occasion",
+                      f"Published {published.day} {published:%B} {published.year}, before {period.label}, "
+                      "so it describes an earlier occasion.",
+                      f"Excluded, published before {period.label}")
+            continue
+        if period and not article.published_at:
+            # An undated page whose own statement of the claim carries dates, none of them in
+            # the claimed period, describes another occasion (an earlier match, a past season).
+            stated = extract_statement(request.claim, Source(**article.model_dump(), id="candidate", content_hash=""))
+            days = [date.fromordinal(int(f.value)) for f in (stated.figures if stated else []) if f.unit == "date"]
+            if days and all(outside_period(day, period, slack=2) for day in days):
+                first = days[0]
+                leave_out(article, "earlier_occasion" if first < period.start else "different_story",
+                          f"Its account of the claim is dated {first.day} {first:%B} {first.year}, outside {period.label}.",
+                          f"Excluded, dated outside {period.label}")
+                continue
         stance = quote = None
         if url in stance_checked:
             stance, quote = settle_stance(*stance_checked[url], article.text)
             if stance != "addresses":
                 if off_claim_kept >= MAX_OFF_CLAIM:
-                    discarded_sources.append(DiscardedSource(
-                        url=article.url, title=article.title,
-                        reason=("Read by the model: it covers the topic but not this claim." if stance == "related"
-                                else "Read by the model: it does not address the claim."),
-                    ))
-                    event("discard_irrelevant", f"Excluded after reading: {article.title[:160]}",
-                          WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+                    leave_out(article, "different_story" if stance == "related" else "off_topic",
+                              ("Read by the model: it covers the topic but not this claim." if stance == "related"
+                               else "Read by the model: it does not address the claim."),
+                              "Excluded after reading")
                     continue
                 off_claim_kept += 1
         source = Source(**article.model_dump(), id=f"s{len(sources)+1}",
@@ -1056,7 +1209,8 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     if len(known) < len(sources):
         warnings.append("Missing publication timestamps limit earliest-source ordering.")
     if discarded_sources:
-        warnings.append(f"Excluded {len(discarded_sources)} off-topic search result(s) before relationship analysis.")
+        warnings.append(f"Left out {len(discarded_sources)} search result(s) that did not report the claim "
+                        "before relationship analysis.")
     warnings.append("Earliest available means earliest dated source in this retrieval scope, not the original source globally.")
     sensitive = is_sensitive_claim(request.claim)
     if sensitive:
@@ -1091,7 +1245,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                   WorkflowState.FINALIZE, WorkflowState.FINALIZE)
     # Earliest is judged after the claim check so an off-topic article is never the origin.
     earliest = earliest_on_claim(sources)
-    analysis = analyze(request.claim, sources, edges, warnings)
+    analysis = analyze(request.claim, sources, edges, warnings, discarded_sources, period.label if period else None)
     brief = analysis.brief
     event("stop", stop, WorkflowState.FINALIZE, WorkflowState.STORE)
     usage = {key: int(value) for key, value in (getattr(provider, "usage", None) or {}).items()

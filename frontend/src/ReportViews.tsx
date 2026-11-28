@@ -1,8 +1,8 @@
 import { ArrowUpRight, CircleAlert, CircleCheck, CircleDot, Info, Link2, Quote, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { GLink, GNode, describeLink, distinctName, figureChange, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
-import type { BriefPoint, Report, Review, ReviewVerdict } from "./types";
+import { GLink, GNode, describeLink, distinctName, figureChange, hostOf, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
+import type { BriefPoint, DiscardedSource, Report, Review, ReviewVerdict } from "./types";
 
 const toneIcon: Record<BriefPoint["tone"], ReactNode> = {
   alert: <CircleAlert size={16} />, warn: <TriangleAlert size={16} />, good: <CircleCheck size={16} />,
@@ -14,6 +14,40 @@ export function dateNote(basis: string | null | undefined) {
     metadata: " (from the page's publish-date tag)", url: " (read from the URL)", text: " (read from the byline)",
     provider: " (from the search index)", supplied: "",
   } as Record<string, string>)[basis || ""] ?? "";
+}
+
+const leftOutGroups: Array<[NonNullable<DiscardedSource["category"]> | "other", string]> = [
+  ["earlier_occasion", "About an earlier occasion"],
+  ["different_story", "Another story on the same topic"],
+  ["off_topic", "Not about the claim"],
+  ["not_an_article", "Profile, stats or listing pages"],
+  ["other", "Other results"],
+];
+
+/** Results that were read but kept off the map, grouped by why, each with its reason. */
+export function LeftOutList({ discarded }: { discarded: DiscardedSource[] }) {
+  return (
+    <div className="left-out">
+      {leftOutGroups.map(([key, title]) => {
+        const items = discarded.filter((item) => (item.category || "other") === key);
+        if (!items.length) return null;
+        return (
+          <section key={key}>
+            <h4>{title} <em>{items.length}</em></h4>
+            <ul>
+              {items.map((item) => (
+                <li key={item.url}>
+                  <a href={item.url} target="_blank" rel="noreferrer">{readable(item.title) || hostOf(item.url)}</a>
+                  <small>{hostOf(item.url)}</small>
+                  <p>{item.reason}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 export function formatDay(value: string | null | undefined) {

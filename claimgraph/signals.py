@@ -13,12 +13,12 @@ from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 from .models import (
-    BriefPoint, ClaimDifference, ClaimStatement, Connection, ConnectionKind, Edge, EvidenceTrail, Evidence,
-    Relation, ReportBrief, Source, SourceKind, Upstream,
+    BriefPoint, ClaimDifference, ClaimStatement, Connection, ConnectionKind, DiscardedSource, Edge, EvidenceTrail,
+    Evidence, Relation, ReportBrief, Source, SourceKind, Upstream,
 )
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
-ANALYSIS_VERSION = 3
+ANALYSIS_VERSION = 4
 
 # Display name, then aliases. Short upper-case aliases are matched case-sensitively.
 OUTLETS: dict[str, tuple[str, set[str]]] = {
@@ -72,7 +72,12 @@ TEXT_DATE_DMY = re.compile(
 ISO_DATE = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
 URL_COMPACT_DATE = re.compile(r"(?<!\d)((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)")
 DATE_CUE = re.compile(r"\b(published|updated|posted|last modified|date|released on)\b", re.I)
+# An unlabelled date counts as a dateline only when it opens its line ("Wednesday, 14 January 2026");
+# "Against Ireland - 24 Apr 2023" is a row of a stats table, not a byline.
+LINE_OPENING = re.compile(r"[\W_]*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s*)?", re.I)
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^\s)]+)\)")
+# Images, icons, scripts and media are page furniture, never a citation.
+ASSET_PATH = re.compile(r"\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp|css|js|woff2?|ttf|mp4|webm|mp3)$", re.I)
 SHINGLE = 8
 MIN_SHARED_WORDS = 14
 
@@ -144,7 +149,10 @@ def infer_published_at(url, text: str) -> tuple[datetime | None, str | None]:
             candidates.append((found.start(), int(found[3]), MONTHS[found[2][:3].lower()], int(found[1])))
         if (found := ISO_DATE.search(stripped)) and (cued or len(stripped) <= 30):
             candidates.append((found.start(), int(found[1]), int(found[2]), int(found[3])))
-        for _, year, month, day in sorted(candidates):
+        byline = bool(re.match(r"by\s", stripped, re.I))
+        for position, year, month, day in sorted(candidates):
+            if not cued and not byline and not LINE_OPENING.fullmatch(stripped[:position]):
+                continue
             value = _safe_date(year, month, day)
             if value:
                 return value, "text"
@@ -256,6 +264,9 @@ def body_links(text: str, keep=None) -> list[tuple[str, str]]:
         if "](" not in line or not _prose_line(line):
             continue
         for match in MARKDOWN_LINK.finditer(line):
+            embedded = match.start() > 0 and line[match.start() - 1] == "!"
+            if embedded or match.group(1).startswith("!") or ASSET_PATH.search(urlsplit(match.group(2)).path):
+                continue
             found.append((match.group(2), line.strip()[:2000]))
     return found
 
@@ -667,17 +678,53 @@ def pair_observations(earlier: Source, later: Source) -> list[str]:
     return notes
 
 
+# Why results were left out, as (one, several).
+LEFT_OUT_WORDS = {
+    "earlier_occasion": ("described an earlier occasion", "described an earlier occasion"),
+    "different_story": ("covered the topic but another story", "covered the topic but another story"),
+    "off_topic": ("was not about the claim", "were not about the claim"),
+    "not_an_article": ("was a listing, profile or stats page", "were listing, profile or stats pages"),
+}
+
+
+def _left_out_summary(discarded: list[DiscardedSource], period: str | None) -> str:
+    counts: dict[str, int] = {}
+    for item in discarded:
+        key = item.category or "off_topic"
+        counts[key] = counts.get(key, 0) + 1
+    parts = []
+    for key, (one, several) in LEFT_OUT_WORDS.items():
+        if counts.get(key):
+            text = f"{counts[key]} {one if counts[key] == 1 else several}"
+            if key == "earlier_occasion" and period:
+                text += f" than {period}"
+            parts.append(text)
+    return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1] if parts else ""
+
+
 def build_brief(claim: str, sources: list[Source], edges: list[Edge], connections: list[Connection],
                 upstreams: list[Upstream], trails: list[EvidenceTrail], warnings: list[str],
                 differences: list[ClaimDifference] | None = None,
-                statements: list[ClaimStatement] | None = None) -> ReportBrief:
+                statements: list[ClaimStatement] | None = None,
+                discarded: list[DiscardedSource] | None = None, period: str | None = None) -> ReportBrief:
     """Write a short, grounded summary of what the graph shows. No truth verdict.
 
     Only sources that address the claim itself count. Articles that merely share
     names or topic words stay on the map (greyed) but never form the headline.
     """
     points: list[BriefPoint] = []
+    discarded = discarded or []
     if not sources:
+        if discarded:
+            summary = _left_out_summary(discarded, period)
+            return ReportBrief(
+                headline=f"None of the {len(discarded)} results ClaimGraph read reports this claim",
+                lede=(f"Of the results left out, {summary}. Nothing here supports the claim; it may be false, too new, "
+                      "or worded differently from how it was reported."),
+                article_count=0, trail_count=0, off_claim_count=len(discarded), claim_found=False,
+                points=[BriefPoint(tone="info", source_ids=[],
+                                   text="If you expected coverage, add the outlet that reported it, a link to it as a "
+                                        "seed URL, or a more exact date.")])
         return ReportBrief(headline="No relevant sources were retained",
                            lede="Try naming the actor, event and date, or add an official URL as a seed.",
                            article_count=0, trail_count=0)
@@ -811,8 +858,9 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
     contradictions = [e for e in verified if e.relation == Relation.contradiction]
     if contradictions:
         e = contradictions[0]
+        first_name, second_name = _pair_names(by_id[e.source], by_id[e.target])
         points.append(BriefPoint(tone="alert", source_ids=[e.source, e.target],
-            text=f"{publisher_name(by_id[e.source].url)} and {publisher_name(by_id[e.target].url)} make incompatible statements. Read both before relying on the claim."))
+            text=f"{first_name} and {second_name} make incompatible statements. Read both before relying on the claim."))
     if differences:
         d = differences[0]
         base_name, other_name = _pair_names(by_id[d.source], by_id[d.target])
@@ -855,6 +903,17 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
             text=f"Not connected to anything observed: {names}{' and others' if len(isolated) > 3 else ''}. "
                  "These may be independent, but nothing here proves it."))
     tail = []
+    left_out = [item for item in discarded if item.category in ("earlier_occasion", "different_story")]
+    if left_out:
+        noun = f"{len(left_out)} result{'s' if len(left_out) != 1 else ''}"
+        kinds = {item.category for item in left_out}
+        if len(kinds) == 1:
+            kind = kinds.pop()
+            words = LEFT_OUT_WORDS[kind][len(left_out) > 1] + (f" than {period}" if kind == "earlier_occasion" and period else "")
+            text = f"Left out {noun} that {words}."
+        else:
+            text = f"Left out {noun} that did not report this claim: {_left_out_summary(left_out, period)}."
+        tail.append(BriefPoint(tone="muted", source_ids=[], text=text))
     if any(w.startswith("BullsAI ") for w in warnings):
         tail.append(BriefPoint(tone="alert", source_ids=[],
             text="The language-model classifier was unavailable, so only text-level signals were checked. "
@@ -881,12 +940,14 @@ class Analysis(NamedTuple):
     differences: list[ClaimDifference]
 
 
-def analyze(claim: str, sources: list[Source], edges: list[Edge], warnings: list[str]) -> Analysis:
+def analyze(claim: str, sources: list[Source], edges: list[Edge], warnings: list[str],
+            discarded: list[DiscardedSource] | None = None, period: str | None = None) -> Analysis:
     """Every deterministic layer of the report: signals, trails, statements, differences, brief."""
     from .statements import build_statements, compare_statements
     connections, upstreams = detect_connections(claim, sources)
     trails = build_trails(sources, edges, connections, upstreams)
     statements = build_statements(claim, sources)
     differences = compare_statements(claim, sources, statements)
-    brief = build_brief(claim, sources, edges, connections, upstreams, trails, warnings, differences, statements)
+    brief = build_brief(claim, sources, edges, connections, upstreams, trails, warnings, differences, statements,
+                        discarded, period)
     return Analysis(connections, upstreams, trails, brief, statements, differences)

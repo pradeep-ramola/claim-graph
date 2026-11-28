@@ -154,25 +154,23 @@ OFF = [article(f"off{n}", "Company X stock", "Company X shares rose on Tuesday a
        for n in range(1, 5)]
 
 
-def test_off_topic_sources_are_read_on_arrival_never_compared_and_never_use_slots():
+def test_off_topic_sources_are_read_on_arrival_and_left_out():
     provider = Reader([ON_1, OFF[0], OFF[1], ON_2], {str(a.url) for a in OFF})
     request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=3, max_searches=3, max_steps=4)
     result = investigate(request, provider)
-    stances = {str(s.url): s.claim_stance for s in result.sources}
-    assert stances[str(ON_1.url)] == stances[str(ON_2.url)] == "addresses"
-    assert stances[str(OFF[0].url)] == "unrelated" and all(s.stance_basis == "model" for s in result.sources)
-    on_ids = [s.id for s in result.sources if s.claim_stance == "addresses"]
-    assert provider.compared == [tuple(on_ids)]  # only the two on-claim sources were compared
-    assert sum(event.action == "check_claim" for event in result.trace) >= 4
+    assert [str(s.url) for s in result.sources] == [str(ON_1.url), str(ON_2.url)]
+    assert all(s.claim_stance == "addresses" and s.stance_basis == "model" for s in result.sources)
+    assert provider.compared == [("s1", "s2")]  # only the two on-claim sources were compared
+    assert [d.category for d in result.discarded_sources] == ["off_topic", "off_topic"]
+    assert sum(event.action == "check_claim" for event in result.trace) >= 2
 
 
-def test_off_topic_overflow_is_discarded_after_reading():
+def test_every_off_topic_source_is_left_out_with_a_reason():
     provider = Reader([ON_1, *OFF, ON_2], {str(a.url) for a in OFF})
     request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=3, max_searches=5, max_steps=6)
     result = investigate(request, provider)
-    assert sum(s.claim_stance == "unrelated" for s in result.sources) == 3
-    assert [d.reason for d in result.discarded_sources] == ["Read by the model: it does not address the claim."]
-    assert str(ON_2.url) in {str(s.url) for s in result.sources}  # the slot an off-topic page did not take
+    assert [str(s.url) for s in result.sources] == [str(ON_1.url), str(ON_2.url)]
+    assert [d.reason for d in result.discarded_sources] == ["Read by the model: it does not address the claim."] * 4
     assert len(provider.compared) == 1
 
 
@@ -594,6 +592,17 @@ def test_search_domains_are_cleaned_and_validated():
         AgentAction(action="stop", reason="Done.", domains=["reuters.com"])
 
 
+def test_planner_nulls_and_empty_strings_read_as_not_given():
+    # Replies seen from the live planner: "before": "" and "domains": null used to reject the whole step.
+    action = AgentAction.model_validate_json('{"action":"search","reason":"Find the result.","query":"India Sri Lanka",'
+                                             '"link_ids":[],"before":"","domains":null}')
+    assert action.before is None and action.domains == [] and action.link_ids == []
+    stop = AgentAction.model_validate_json('{"action":"stop","reason":"Done.","query":"","urls":null,"domains":[""]}')
+    assert stop.query is None and stop.urls == [] and stop.domains == []
+    with pytest.raises(ValueError):
+        AgentAction.model_validate_json('{"action":"search","reason":"x","query":""}')
+
+
 def test_the_planner_can_search_an_outlets_own_site():
     class SiteSearch(Unclear):
         def __init__(self):
@@ -656,3 +665,208 @@ def test_link_lists_inside_an_article_count_only_when_about_the_claim():
     assert [url for url, _ in body_links(text)] == ["https://gov.example/bridge"]
     kept = body_links(text, keep=lambda line: "Airline" in line)
     assert [url for url, _ in kept] == ["https://gov.example/bridge", "https://news.example/airline"]
+
+
+# ---- the claimed period: only results about the claimed occasion --------------------------------
+
+def test_the_claim_period_comes_from_its_day_month_or_year_but_not_future_wording():
+    from claimgraph.engine import claim_period
+
+    def period(claim):
+        found = claim_period(InvestigationRequest(claim=claim, mode="live"))
+        return (found.start, found.end, found.label) if found else None
+
+    assert period("india lost to srilanka cricket match nov 2026") == (date(2026, 11, 1), date(2026, 11, 30), "November 2026")
+    assert period("Nvidia announced the Blackwell B200 GPU on March 18, 2024.")[2] == "18 March 2024"
+    assert period("Sri Lanka A beat India A on 26 Nov 2026 in Doha.")[:2] == (date(2026, 11, 26), date(2026, 11, 26))
+    assert period("Democrats won control of the House in 2026.")[2] == "2026"
+    assert period("The Port of Halvern will close Terminal 3 for six months starting in March 2026.") is None
+    assert period("Company X plans to lay off 5000 employees.") is None
+    assert period("The 2024 champions lost the 2025 final.") is None  # two years: no single period
+
+
+def cricket(slug, title, text, published=None):
+    return Article(url=f"https://{slug}.example/cricket/{slug}", title=title, text=text, published_at=published)
+
+
+def test_results_about_an_earlier_occasion_are_left_out():
+    request = InvestigationRequest(claim="India lost to Sri Lanka in a cricket match in Nov 2026.", mode="offline", articles=[
+        cricket("old", "Sri Lanka beat India in Colombo", "Sri Lanka beat India by 32 runs in the second ODI in Colombo, "
+                "a rare home win in the cricket match series.", datetime(2024, 8, 4, tzinfo=UTC)),
+        cricket("new", "Sri Lanka A beat India A by 8 wickets", "Sri Lanka A beat India A by 8 wickets in the cricket "
+                "match semi-final in Doha, so India lost.", datetime(2026, 11, 26, tzinfo=UTC)),
+        cricket("undated", "India lose to Sri Lanka", "India lost to Sri Lanka in the cricket match on August 7, 2024 "
+                "in Colombo after a batting collapse."),
+    ])
+    result = investigate(request)
+    assert [str(s.url) for s in result.sources] == ["https://new.example/cricket/new"]
+    reasons = {str(d.url): d for d in result.discarded_sources}
+    old = reasons["https://old.example/cricket/old"]
+    assert old.category == "earlier_occasion" and "Published 4 August 2024, before November 2026" in old.reason
+    undated = reasons["https://undated.example/cricket/undated"]
+    assert undated.category == "earlier_occasion" and "dated 7 August 2024" in undated.reason
+    assert "Left out 2 results that described an earlier occasion than November 2026." in [
+        point.text for point in result.brief.points]
+
+
+def test_a_claim_with_only_earlier_coverage_says_nothing_reports_it():
+    request = InvestigationRequest(claim="India lost to Sri Lanka in a cricket match in Nov 2026.", mode="offline", articles=[
+        cricket("old", "Sri Lanka beat India", "Sri Lanka beat India by 32 runs in the cricket match in Colombo.",
+                datetime(2024, 8, 4, tzinfo=UTC)),
+        cricket("older", "India lose in Colombo", "India lost the cricket match to Sri Lanka in Colombo.",
+                datetime(2023, 9, 12, tzinfo=UTC)),
+    ])
+    result = investigate(request)
+    assert result.sources == [] and result.brief.claim_found is False
+    assert result.brief.headline == "None of the 2 results ClaimGraph read reports this claim"
+    assert "2 described an earlier occasion than November 2026" in result.brief.lede
+
+
+def test_future_worded_claims_keep_coverage_published_before_the_date():
+    result = investigate(InvestigationRequest.model_validate(demo_payload()))  # "will close ... starting in March 2026"
+    assert len(result.sources) == 6 and not result.discarded_sources
+
+
+def test_searches_for_a_month_or_year_claim_start_at_that_period():
+    class Windowed(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def search(self, query, limit, since=None, until=None):
+            self.calls.append((since, until))
+            return []
+
+    provider = Windowed()
+    investigate(InvestigationRequest(claim="India lost to Sri Lanka in a cricket match in Nov 2025.", mode="live",
+                                     max_searches=1, max_steps=1), provider)
+    assert provider.calls[0][0] == date(2025, 10, 30)
+    assert provider.calls[0][1] == date(2026, 2, 28)
+
+
+def test_model_calls_take_the_most_likely_answer_unless_configured(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload)
+                        or model_reply({"action": "stop", "reason": "Done."}))
+    provider.plan(CLAIM, {})
+    assert sent[-1]["temperature"] == 0
+    monkeypatch.setenv("OPENAI_TEMPERATURE", "")
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload)
+                        or model_reply({"action": "stop", "reason": "Done."}))
+    provider.plan(CLAIM, {})
+    assert "temperature" not in sent[-1]
+    monkeypatch.setenv("OPENAI_TEMPERATURE", "warm")
+    with pytest.raises(ProviderError, match="OPENAI_TEMPERATURE"):
+        live_provider(monkeypatch)
+
+
+def test_the_claim_check_is_told_the_period_and_dates(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(
+        json.loads(payload["messages"][1]["content"])) or model_reply({"stance": "related", "sentence": None}))
+    article = cricket("x", "Sri Lanka beat India", "Sri Lanka beat India by 32 runs in Colombo.", datetime(2024, 8, 4, tzinfo=UTC))
+    provider.claim_stance("India lost to Sri Lanka in Nov 2026.", article, period="November 2026")
+    assert sent[0]["claim_period"] == "November 2026" and sent[0]["today"]
+    assert sent[0]["article"]["published_at"].startswith("2024-08-04")
+
+
+def test_stats_rows_are_not_bylines_but_real_bylines_still_are():
+    from claimgraph.signals import infer_published_at
+    assert infer_published_at("https://a.example/p", "Highest Score\n205 Runs\nAgainst Ireland - 24 Apr 2023\n")[0] is None
+    assert infer_published_at("https://a.example/p", "By Jane Doe | Jan 14, 2026\n\nStory")[0].day == 14
+    assert infer_published_at("https://a.example/p", "Wednesday, January 14, 2026\n\nStory")[0].month == 1
+
+
+def test_images_and_page_assets_are_never_citations():
+    from claimgraph.signals import body_links
+    text = ("Sri Lanka A chased down India A's 317 in Doha, as [the ACC said](https://www.asiancricket.org/report) "
+            "after the match ![India A Flag](https://wassets.hscicdn.com/static/images/lazyimage-noaspect.svg) and "
+            "[![photo](https://img.example/abc?w=300)](https://img.example/gallery) with "
+            "[the scorecard](https://cdn.example.com/widget/score.js) attached for readers.\n")
+    assert [url for url, _ in body_links(text)] == ["https://www.asiancricket.org/report"]
+
+
+def test_the_planner_is_told_which_topic_results_were_left_out():
+    class Planner(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.states = []
+
+        def claim_stance(self, claim, source, period=None):
+            return "related", None
+
+        def plan(self, claim, state):
+            self.states.append(state)
+            return AgentAction(action="stop", reason="Enough.")
+
+    preview = Article(url="https://news.example/cricket/preview", title="India A vs Sri Lanka A semi-final: where to watch",
+                      text="India A meet Sri Lanka A in the cricket match semi-final in Doha on Wednesday.",
+                      published_at=datetime(2026, 11, 25, tzinfo=UTC))
+    provider = Planner()
+    investigate(InvestigationRequest(claim="India lost to Sri Lanka in a cricket match in Nov 2026.", mode="live",
+                                     max_searches=1, max_steps=1, articles=[preview]), provider)
+    state = provider.states[0]
+    assert state["left_out"] == [{"title": preview.title, "why": "different_story"}]
+    assert any('"India A vs Sri Lanka A semi-final: where to watch"' in note and "naming the event" in note
+               for note in state["gaps"])
+
+
+def test_profile_stats_and_fixture_pages_are_not_articles_and_not_followed():
+    from claimgraph.engine import is_listing_url
+    assert is_listing_url("https://timesofindia.indiatimes.com/sports/cricket/player-profile/nishan-fernando/67920")
+    assert is_listing_url("https://www.example.com/cricket/fixtures/")
+    assert is_listing_url("https://www.icc-cricket.com/fixtures-results")
+    assert is_listing_url("https://www.espncricinfo.com/team/sri-lanka-a-3590")
+    assert not is_listing_url("https://www.cricinfo.com/series/x/india-a-vs-sri-lanka-a-1st-semi-final-1562350/full-scorecard")
+    for page in ("https://timesofindia.indiatimes.com/", "https://timesofindia.indiatimes.com/sports/cricket",
+                 "https://www.example.com/termsandcondition.cms", "https://news.example/privacy-policy"):
+        assert is_listing_url(page), page
+    for article in ("https://company.example/news/layoffs", "https://blog.example/?p=1234", "https://news.example/2026/11/26/sri-lanka-a-beat-india-a",
+                    "https://www.example.com/news/what-we-know-about-the-terms-of-the-deal"):
+        assert not is_listing_url(article), article
+
+    class Planner(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.states = []
+
+        def plan(self, claim, state):
+            self.states.append(state)
+            return AgentAction(action="stop", reason="Enough.")
+
+    scorecard = Article(url="https://scores.example/match/india-sri-lanka", title="India v Sri Lanka scorecard",
+                        text=CLAIM, links=["https://scores.example/player-profile/someone/1", "https://news.example/report"])
+    provider = Planner()
+    investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1, articles=[scorecard]), provider)
+    assert [link["url"] for link in provider.states[0]["allowed_links"]] == ["https://news.example/report"]
+
+
+def test_a_contradiction_between_two_pages_of_one_site_names_them_apart():
+    from claimgraph.signals import analyze
+    first = Source(id="s1", content_hash="p1", url="https://www.cricinfo.com/series/x/scorecard", title="IND-A vs SL-A Scorecard",
+                   text="Sri Lanka A beat India A by 8 wickets in the cricket semi-final in Doha.", claim_stance="addresses")
+    second = Source(id="s2", content_hash="p2", url="https://www.cricinfo.com/series/x/playing-xi", title="Playing XI for the semi",
+                    text="India A beat Sri Lanka A by 66 runs in the cricket final.", claim_stance="addresses")
+    edge = Edge(source="s1", target="s2", relation=Relation.contradiction, rationale="They give opposite results.",
+                evidence=[{"source_id": "s1", "quote": "Sri Lanka A beat India A by 8 wickets in the cricket semi-final in Doha."},
+                          {"source_id": "s2", "quote": "India A beat Sri Lanka A by 66 runs in the cricket final."}])
+    brief = analyze("India lost to Sri Lanka in a cricket match.", [first, second], [edge], []).brief
+    point = next(p.text for p in brief.points if "incompatible" in p.text)
+    assert point.startswith("cricinfo.com (“IND-A vs SL-A Scorecard”) and cricinfo.com (“Playing XI for the semi”)")
+
+
+def test_the_answer_quotes_the_claim_check_sentence_when_no_sentence_repeats_the_claims_words():
+    from claimgraph.engine import build_answer
+    headline = "Sri Lanka storm into final as Croospulle and Jayawardena hit centuries against India"
+    source = Source(id="s1", content_hash="t", url="https://news.example/cricket/semi-final", title="IND A vs SL A",
+                    text=f"{headline}\n\nThe semi-final was played in Doha.", claim_stance="addresses",
+                    claim_quote=headline, stance_basis="model")
+    answer = build_answer("india lost a match to srilanka nov 2026", [source], [], sensitive=False)
+    assert answer.headline == "Retrieved reporting addresses the claim"
+    assert answer.evidence[0].quote == headline and answer.evidence[0].source_id == "s1"
+    # A quote that is not in the article is never shown.
+    source.claim_quote = "India lost to Sri Lanka."
+    assert build_answer("india lost a match to srilanka nov 2026", [source], [], sensitive=False).evidence == []

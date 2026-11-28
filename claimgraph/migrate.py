@@ -13,7 +13,8 @@ import os
 
 from dotenv import load_dotenv
 
-from .engine import build_answer
+from .engine import build_answer, claim_period
+from .models import InvestigationRequest
 from .models import Report
 from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at
 from .storage import Store
@@ -55,7 +56,12 @@ def refresh(report: Report, provider=None, fill_stances: bool = True) -> Report:
             if inferred:
                 source.published_at, source.date_basis = inferred, basis
     report.earliest_available = earliest_on_claim(report.sources)
-    analysis = analyze(report.claim, report.sources, report.edges, report.warnings)
+    try:
+        period = claim_period(InvestigationRequest(claim=report.claim, mode="live"))
+    except ValueError:
+        period = None
+    analysis = analyze(report.claim, report.sources, report.edges, report.warnings, report.discarded_sources,
+                       period.label if period else None)
     report.connections, report.upstreams, report.trails = analysis.connections, analysis.upstreams, analysis.trails
     report.brief, report.statements, report.differences = analysis.brief, analysis.statements, analysis.differences
     report.analysis_version = ANALYSIS_VERSION

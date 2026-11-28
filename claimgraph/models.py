@@ -99,6 +99,10 @@ class DiscardedSource(BaseModel):
     url: HttpUrl
     title: str
     reason: str
+    # Why it was left out: off_topic (not about the claim), different_story (same topic, another
+    # story), earlier_occasion (about an event before the claimed one), not_an_article (a listing,
+    # profile or stats page). None on reports saved before categories existed.
+    category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article"] | None = None
 
 
 class Finding(BaseModel):
@@ -280,6 +284,25 @@ class AgentAction(BaseModel):
     before: date | None = None
     # Search only these sites, for example the outlet an article credits.
     domains: list[str] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="before")
+    @classmethod
+    def empty_fields_are_not_given(cls, data):
+        """Planners often write null for an empty list and "" for an unset date; read both as not given."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for key in ("urls", "link_ids", "domains"):
+            if key in data:
+                value = data[key]
+                if value is None:
+                    data[key] = []
+                elif isinstance(value, list):
+                    data[key] = [item for item in value if not (isinstance(item, str) and not item.strip())]
+        for key in ("query", "before"):
+            if isinstance(data.get(key), str) and not data[key].strip():
+                data[key] = None
+        return data
 
     @model_validator(mode="after")
     def action_arguments(self):

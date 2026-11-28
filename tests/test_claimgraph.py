@@ -776,11 +776,13 @@ def test_topic_only_sources_do_not_produce_a_claim_summary():
     request = InvestigationRequest(claim="Apple is acquiring Netflix for $500 billion.", mode="live",
                                    max_sources=2, max_searches=1, max_extractions=0, max_steps=2)
     result = investigate(request, TopicOnly())
-    assert {s.claim_stance for s in result.sources} == {"related"}
+    assert result.sources == []  # off-topic pages are left out, not kept on the map
+    assert [d.category for d in result.discarded_sources] == ["different_story", "different_story"]
     assert result.brief.claim_found is False
     assert result.brief.article_count == 0 and result.brief.off_claim_count == 2
-    assert result.brief.headline == "None of the 2 articles found reports this claim"
-    assert any(event.action == "check_claim" for event in result.trace)
+    assert result.brief.headline == "None of the 2 results ClaimGraph read reports this claim"
+    assert "2 covered the topic but another story" in result.brief.lede
+    assert any(e.action == "discard_irrelevant" and "after reading" in e.detail for e in result.trace)
 
 
 def test_claim_check_requires_a_real_sentence_and_counts_only_addressing_sources():

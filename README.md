@@ -37,6 +37,8 @@ When the same claim appears across many outlets, article count alone does not es
 | Publication dates from page metadata, article URL, or labelled byline | Implemented |
 | Classifier and claim check cite numbered sentences, so evidence is always an exact quotation | Implemented |
 | Claim check as each source arrives; off-topic sources use no slots and no comparisons | Implemented |
+| Claimed period: results about an earlier occasion are left out, and searches start at that period | Implemented |
+| Left-out results listed with a reason (earlier occasion, another story, off topic, listing page) | Implemented |
 | Pairs decided from text evidence without a model call (explicit attribution, long copied passages) | Implemented |
 | Provider cache and per-report usage (model calls, tokens, searches, cache hits) | Implemented |
 | Background jobs saved in SQLite, cancellation, and streamed progress | Implemented |
@@ -68,11 +70,13 @@ Build the source-lineage graph
 Persist an evidence-backed report and audit trace
 ```
 
-Each planning decision depends on the accumulated sources, relationships, discovered links, a list of evidence gaps (no primary source yet, undated sources, outlets credited but not retrieved, off-topic results), the trace, and remaining budgets. The LLM may propose only schema-validated actions; it picks links to follow by ID from the observed list, so it cannot invent a URL, it can search for coverage older than the earliest source found, and it can limit a search to one site, such as an outlet an article credits but that was not retrieved. The deterministic fallback does that site search first. A conservative deterministic policy takes over if planning fails.
+Each planning decision depends on the accumulated sources, relationships, discovered links, a list of evidence gaps (no primary source yet, undated sources, outlets credited but not retrieved, off-topic results, the claimed period, and results already left out), today's date, the trace, and remaining budgets. The LLM may propose only schema-validated actions; it picks links to follow by ID from the observed list, so it cannot invent a URL, it can search for coverage older than the earliest source found, and it can limit a search to one site, such as an outlet an article credits but that was not retrieved. The deterministic fallback does that site search first. A conservative deterministic policy takes over if planning fails.
 
 **Comparisons cite sentence numbers.** The classifier receives the most relevant numbered sentences of each article (claim terms, attribution, links, the opening lines) instead of two whole articles, and cites sentence IDs as evidence. Every ID maps to an exact substring of the retrieved text, so evidence can no longer fail verbatim validation, and each call is a fraction of the size. Replies with loose labels or echoed IDs are normalised; a dependency must be backed by a sentence from the article that relies on the other, and may run backwards only when no publication dates fix the order.
 
-**Off-topic results are read on arrival.** In live mode the model checks each candidate against the claim before it takes a source slot. Off-topic pages are kept for context (up to three) but never compared and never counted, so the budget goes to sources about the claim.
+**Off-topic results are read on arrival.** In live mode the model checks each candidate against the claim before it takes a source slot. A result that only shares the topic, or does not address the claim at all, is left out: it takes no slot, is never compared, and appears in the report's list of left-out results with the reason. The check reads only the page's own report, so a line in a scores widget, results table or list of other stories does not count, and a participant named more narrowly than in the claim (a national team's A side, a company's subsidiary) still does. Model calls run at temperature 0 (`OPENAI_TEMPERATURE`): in testing, the claim check then gave the same verdict on every repeat, where before a borderline page flipped about one time in three.
+
+**Only the claimed occasion counts.** When a claim about a past event names a day, a month or a year ("nov 2026", "26 November 2026", "in 2024"), that is its period. Results published before it describe an earlier occasion and are left out; so are undated results whose own statements are dated outside it. Searches for coverage are limited to the period, from two days before it to 90 days after (never past today), and the planner and the claim check are told today's date, because the model's knowledge can end before the event. Claims worded about the future ("will", "plans to", "starting in") have no period, so coverage published before the date still counts. Author, tag, profile, stats, fixture and team pages, homepages, section fronts and site pages such as terms or contact are never followed and never kept. When nothing addresses the claim, the brief says so and lists what was read and why each result was left out.
 
 **Some pairs need no model call.** Explicit attribution found in the text (a quoted URL, "according to Reuters", a wire dateline) is accepted directly unless the two statements give different figures, and a verbatim passage of 40 or more words without credit is recorded as unclear, since copying rules out independence.
 
@@ -201,6 +205,8 @@ TAVILY_API_KEY=...
 OPENAI_API_KEY=...
 OPENAI_BASE_URL=https://gateway.bullsai.buffalo.edu/v1
 OPENAI_MODEL=openai/gpt-oss-20b
+# Optional: 0 by default, so verdicts repeat; leave blank to use the gateway's default.
+OPENAI_TEMPERATURE=0
 ```
 
 Despite the compatibility variable names, classification is restricted to the Buffalo BullsAI HTTPS gateway. The provider rejects public OpenAI, insecure HTTP, credential-bearing URLs, and other hosts; it never falls back to `api.openai.com`.

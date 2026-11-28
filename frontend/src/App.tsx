@@ -9,7 +9,7 @@ import { CompareRuns } from "./CompareRuns";
 import { EvidenceMap, Selection } from "./EvidenceMap";
 import { GLink, buildLinks, buildNodes, linkMeta, readable } from "./graphModel";
 import { InvestigationProgress } from "./InvestigationProgress";
-import { BriefPanel, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
+import { BriefPanel, LeftOutList, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
 import sample from "../../examples/demo-wire-story.json";
 import type {
   ApiSettings, ClaimPreview, InvestigationInput, InvestigationJob, Report, ReportListItem, Review, ReviewVerdict,
@@ -60,6 +60,7 @@ export function App() {
   const [previousRuns, setPreviousRuns] = useState<Array<{ id: string; created_at: string }>>([]);
   const [compareWith, setCompareWith] = useState<Report | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [leftOutOpen, setLeftOutOpen] = useState(false);
 
   const [claim, setClaim] = useState("");
   const [context, setContext] = useState("");
@@ -125,6 +126,7 @@ export function App() {
     setActivePoint(null);
     setActiveTab("map");
     setCompareWith(null);
+    setLeftOutOpen(false);
     setReviews([]);
     setPreviousRuns([]);
     claimGraphApi.reviews(settings, next.id).then((result) => setReviews(result.items)).catch(() => setReviews([]));
@@ -475,7 +477,10 @@ export function App() {
                   {(report.brief.off_claim_count ?? 0) > 0 && <div><dt>About the claim</dt><dd>{report.sources.length - (report.brief.off_claim_count ?? 0)}</dd></div>}
                   <div><dt>Connections</dt><dd>{links.filter((link) => link.style !== "unclear").length}</dd></div>
                   {report.brief.claim_found !== false && <div><dt>Earliest dated</dt><dd>{formatDay(report.sources.find((source) => source.id === report.earliest_available)?.published_at)}</dd></div>}
-                  <div><dt>Off-topic dropped</dt><dd>{report.discarded_sources.length}</dd></div>
+                  <div><dt>Left out</dt><dd>{report.discarded_sources.length > 0 ? (
+                    <button type="button" className="stat-button" title="Show what was left out and why"
+                      onClick={() => { setActiveTab("evidence"); setSelection(null); setLeftOutOpen(true); }}>{report.discarded_sources.length}</button>
+                  ) : 0}</dd></div>
                 </dl>
               </div>
 
@@ -487,7 +492,16 @@ export function App() {
                 <button role="tab" aria-selected={activeTab === "trace"} onClick={() => setActiveTab("trace")}><Activity size={16} /> Agent steps <em>{report.trace.length}</em></button>
               </div>
 
-              {visualTab && (
+              {visualTab && nodes.length === 0 && (
+                <div className="nothing-found">
+                  <p><b>No result about this claim was kept.</b> {report.discarded_sources.length
+                    ? "These are the results ClaimGraph read and why each was left out."
+                    : "The searches returned nothing that could be read."}</p>
+                  {report.discarded_sources.length > 0 && <LeftOutList discarded={report.discarded_sources} />}
+                </div>
+              )}
+
+              {visualTab && nodes.length > 0 && (
                 <div className={`map-view ${activeTab === "claims" ? "claims-mode" : ""} ${inspecting ? "inspecting" : ""}`}>
                   {activeTab === "map" ? (
                     <EvidenceMap nodes={nodes} links={links} trails={report.trails} earliestId={report.earliest_available}
@@ -518,6 +532,12 @@ export function App() {
                     <details className="unresolved">
                       <summary>{unresolvedLinks.length} comparison{unresolvedLinks.length === 1 ? "" : "s"} left unresolved</summary>
                       {unresolvedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                    </details>
+                  )}
+                  {report.discarded_sources.length > 0 && (
+                    <details className="unresolved" open={leftOutOpen} onToggle={(event) => setLeftOutOpen(event.currentTarget.open)}>
+                      <summary>{report.discarded_sources.length} result{report.discarded_sources.length === 1 ? "" : "s"} left out</summary>
+                      <LeftOutList discarded={report.discarded_sources} />
                     </details>
                   )}
                   {report.warnings.length > 0 && (

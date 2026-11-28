@@ -411,6 +411,19 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .unresolved summary { cursor: pointer; color: var(--ink-2); font-weight: 700; font-size: 14px; }
 .unresolved .detail { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .notes { margin: 10px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; display: grid; gap: 4px; }
+.left-out { display: grid; gap: 14px; margin-top: 12px; }
+.left-out h4 { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); font-weight: 700; }
+.left-out h4 em { font-style: normal; color: var(--ink-3); font-weight: 600; margin-left: 4px; }
+.left-out ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.left-out li { border-top: 1px solid var(--line); padding-top: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.left-out a { color: var(--ink); font-weight: 600; font-size: 14px; text-decoration: none; overflow-wrap: anywhere; }
+.left-out a:hover { text-decoration: underline; }
+.left-out small { color: var(--ink-3); font-size: 12.5px; }
+.left-out p { grid-column: 1 / -1; margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.nothing-found { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 20px; }
+.nothing-found > p { margin: 0; color: var(--ink-2); font-size: 14.5px; }
+.stat-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
+.stat-button:hover { color: var(--accent-ink); }
 .trace { list-style: none; margin: 0; padding: 0; max-width: 900px; display: grid; }
 .trace li { display: grid; grid-template-columns: 38px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
 .trace .seq { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-variant-numeric: tabular-nums; }
