@@ -334,10 +334,12 @@ export function App() {
             {preview && (
               <div className="claim-preview" aria-live="polite">
                 <p><b>Will look for</b> {preview.terms.slice(0, 8).map((term) => <span key={term} className="term">{term}</span>)}</p>
-                {(preview.date || preview.figures.length > 0) && (
+                {(preview.date || preview.period || preview.figures.length > 0) && (
                   <p>{preview.date && <><b>Date</b> {formatDay(preview.date)}{preview.past_event ? ", past event" : ""} </>}
+                    {!preview.date && preview.period && <><b>Period</b> {preview.period} </>}
                     {preview.figures.length > 0 && <><b>Figures</b> {preview.figures.join(", ")}</>}</p>
                 )}
+                {preview.period && <p className="quiet">Results about an occasion before {preview.period} will be left out.</p>}
                 {preview.warnings.map((warning) => <span key={warning} className="hint"><AlertTriangle size={13} /> {warning}</span>)}
                 {preview.parts.length > 0 && (
                   <div className="parts"><span>Trace one part:</span>

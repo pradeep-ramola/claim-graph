@@ -252,6 +252,8 @@ export interface ClaimPreview {
   terms: string[];
   date: string | null;
   past_event: boolean;
+  /** The period whose coverage counts, such as "November 2026"; results about an earlier occasion are left out. */
+  period?: string | null;
   figures: string[];
   warnings: string[];
   parts: string[];

@@ -548,6 +548,13 @@ def test_claim_preview_flags_questions_and_parts_and_finds_earlier_runs(client):
     assert joint["parts"] == []
 
 
+def test_claim_preview_shows_the_period_whose_coverage_counts(client):
+    month = client.post("/v1/claim-preview", json={"claim": "india lost a match to srilanka nov 2026"}).json()
+    assert month["period"] == "November 2026" and month["date"] is None
+    future = client.post("/v1/claim-preview", json={"claim": demo_payload()["claim"]}).json()
+    assert future["period"] is None  # "will close ... starting in March 2026" is about the future
+
+
 # ---- evaluation ----------------------------------------------------------------------------------
 
 def test_labels_export_and_scoring_with_agreement(tmp_path):

@@ -243,7 +243,7 @@ Set `CLAIMGRAPH_FETCH_DATES=0` to disable these requests entirely.
 |---|---|---|
 | `GET` | `/health` | Liveness and live-configuration presence |
 | `GET` | `/v1/workflow` | Code-defined workflow states, transitions, and loop limits |
-| `POST` | `/v1/claim-preview` | Terms, date and figures the claim will be searched for, wording warnings, split suggestions, earlier runs |
+| `POST` | `/v1/claim-preview` | Terms, date, period and figures the claim will be searched for, wording warnings, split suggestions, earlier runs |
 | `POST` | `/v1/investigations` | Run and persist an investigation |
 | `POST` | `/v1/investigation-jobs` | Start an investigation in the background |
 | `GET` | `/v1/investigation-jobs/{id}` | Job status, progress and the finished report (survives a restart) |

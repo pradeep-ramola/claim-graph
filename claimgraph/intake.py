@@ -2,7 +2,7 @@
 import re
 from datetime import date
 
-from .engine import claim_terms, event_time_hint
+from .engine import claim_period, claim_terms, event_time_hint
 from .models import InvestigationRequest
 from .statements import dates, figures
 
@@ -27,10 +27,12 @@ def split_claim(claim: str) -> list[str]:
 def preview(claim: str, context: str = "", approximate_date: date | None = None) -> dict:
     claim = " ".join(claim.split())
     terms = sorted(claim_terms(claim))
-    event_date, past = None, False
+    event_date, past, period = None, False, None
     if len(claim) >= 10:
         request = InvestigationRequest(claim=claim, context=context, approximate_date=approximate_date, mode="live")
         event_date, past = event_time_hint(request)
+        found = claim_period(request)
+        period = found.label if found else None
     found = [figure.text for figure in figures(claim)] + [found.text for found in dates(claim)]
     warnings = []
     if claim.endswith("?"):
@@ -42,5 +44,6 @@ def preview(claim: str, context: str = "", approximate_date: date | None = None)
     parts = split_claim(claim)
     if len(parts) > 1:
         warnings.append("This claim has more than one part. Tracing each part separately gives clearer results.")
-    return {"terms": terms, "date": event_date.isoformat() if event_date else None, "past_event": past,
+    # The period whose coverage counts: results about an earlier occasion are left out.
+    return {"terms": terms, "date": event_date.isoformat() if event_date else None, "past_event": past, "period": period,
             "figures": found, "warnings": warnings, "parts": parts if len(parts) > 1 else []}
