@@ -1,0 +1,582 @@
+"""Tests for the improvements across intake, planning, retrieval, comparison, analysis, API and evaluation."""
+import json
+import time
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from claimgraph.api import app
+from claimgraph.engine import investigate
+from claimgraph.models import AgentAction, Article, Edge, InvestigationRequest, Relation, Source
+from claimgraph.providers import ProviderError
+
+CLAIM = "Company X plans to lay off 5000 employees."
+EARLIER = Source(id="s1", content_hash="a", url="https://wire.example/report", title="Company X considers job cuts",
+                 text="Company X plans to lay off 5000 employees, two people familiar with the matter told our reporter.\n\n"
+                      "The company declined to comment.")
+LATER = Source(id="s2", content_hash="b", url="https://daily.example/story", title="Company X plans layoffs",
+               text="According to the **wire report**, Company X plans to lay off 5000 employees.\n\n"
+                    "Shares fell 3% on Tuesday.")
+
+
+def live_provider(monkeypatch):
+    from claimgraph.providers import LiveProvider
+    for name in ("OPENAI_API_KEY", "OPENAI_MODEL", "TAVILY_API_KEY"):
+        monkeypatch.setenv(name, "dummy-test-value")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.bullsai.buffalo.edu/v1")
+    return LiveProvider()
+
+
+def model_reply(content: dict, usage: dict | None = None) -> dict:
+    reply = {"choices": [{"message": {"content": json.dumps(content)}}]}
+    if usage:
+        reply["usage"] = usage
+    return reply
+
+
+def demo_payload():
+    return json.loads((Path(__file__).parents[1] / "examples/demo-wire-story.json").read_text(encoding="utf-8"))
+
+
+def article(slug: str, title: str, text: str, published: datetime | None = None, links=()) -> Article:
+    return Article(url=f"https://{slug}.example/{slug}-story", title=title, text=text, published_at=published,
+                   links=list(links))
+
+
+class Unclear:
+    """A stub provider whose classifier never finds a relationship and records each comparison."""
+
+    def __init__(self):
+        self.compared = []
+
+    def search(self, query, limit):
+        return []
+
+    def classify(self, claim, earlier, later):
+        self.compared.append((earlier.id, later.id))
+        return Edge(source=earlier.id, target=later.id, relation=Relation.unclear, rationale="No link found.")
+
+
+# ---- comparison: numbered sentences --------------------------------------------------------------
+
+def test_classifier_cites_numbered_sentences_and_receives_exact_quotes(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+
+    def fake_post(url, payload, headers=None):
+        sent.append(json.loads(payload["messages"][1]["content"]))
+        return model_reply({"source": "s1", "target": "s2", "relation": "dependent",
+                            "rationale": "B1 credits the wire report (A1).", "evidence": ["B1"]})
+
+    monkeypatch.setattr(provider, "_post", fake_post)
+    edge = provider.classify(CLAIM, EARLIER, LATER)
+    assert edge.relation == Relation.dependent
+    assert edge.evidence[0].source_id == "s2" and edge.evidence[0].quote in LATER.text
+    assert "B1" not in edge.rationale and "A1" not in edge.rationale
+    request = sent[0]
+    assert request["earlier"]["sentences"] and all(key.startswith("A") for key in request["earlier"]["sentences"])
+    assert "text" not in request["earlier"]  # whole articles are no longer sent
+
+
+def test_unknown_sentence_numbers_request_a_repair(monkeypatch):
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: model_reply(
+        {"source": "s1", "target": "s2", "relation": "dependent", "rationale": "x", "evidence": ["B99"]}))
+    with pytest.raises(ProviderError) as error:
+        provider.classify(CLAIM, EARLIER, LATER)
+    assert error.value.repairable
+
+
+def test_loosely_copied_quotes_snap_to_the_exact_sentence(monkeypatch):
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: model_reply(
+        {"source": "s1", "target": "s2", "relation": "dependent", "rationale": "Credits the wire.",
+         "evidence": [{"source_id": "s2", "quote": "according to the wire report, Company X plans to lay off"}]}))
+    edge = provider.classify(CLAIM, EARLIER, LATER)
+    assert edge.evidence[0].quote == "According to the **wire report**, Company X plans to lay off 5000 employees."
+
+
+def test_claim_check_names_a_numbered_sentence(monkeypatch):
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: model_reply(
+        {"stance": "addresses", "sentence": "S1"}))
+    stance, quote = provider.claim_stance(CLAIM, LATER)
+    assert stance == "addresses" and quote in LATER.text
+
+
+# ---- cache and usage ------------------------------------------------------------------------------
+
+def test_identical_calls_come_from_the_cache_and_usage_is_counted(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAIMGRAPH_CACHE", "1")
+    monkeypatch.setenv("CLAIMGRAPH_CACHE_DB", str(tmp_path / "cache.sqlite3"))
+    provider = live_provider(monkeypatch)
+    calls = []
+
+    def fake_http(url, json=None, headers=None, timeout=None):
+        calls.append(url)
+        body = ({"results": [{"url": "https://a.example/x", "title": "A", "raw_content": CLAIM}]} if "tavily" in url
+                else model_reply({"stance": "unrelated", "sentence": None},
+                                 usage={"prompt_tokens": 120, "completion_tokens": 8}))
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("claimgraph.providers.httpx.post", fake_http)
+    assert len(provider.search("company x layoffs", 2)) == len(provider.search("company x layoffs", 2)) == 1
+    provider.claim_stance(CLAIM, LATER)
+    provider.claim_stance(CLAIM, LATER)
+    assert len(calls) == 2
+    assert provider.usage["search_calls"] == 1 and provider.usage["model_calls"] == 1
+    assert provider.usage["cache_hits"] == 2 and provider.usage["prompt_tokens"] == 120
+
+
+# ---- inspection: the claim check runs as each source arrives -------------------------------------
+
+class Reader(Unclear):
+    def __init__(self, articles, off):
+        super().__init__()
+        self.articles, self.off = list(articles), off
+
+    def search(self, query, limit):
+        batch, self.articles = self.articles[:limit], self.articles[limit:]
+        return batch
+
+    def claim_stance(self, claim, item):
+        if str(item.url) in self.off:
+            return "unrelated", None
+        return "addresses", item.text.split(",")[0]
+
+
+ON_1 = article("one", "Company X layoffs", "Company X plans to lay off 5000 employees, the company said on Monday.")
+ON_2 = article("two", "Company X job cuts", "Company X plans to lay off 5000 employees, across three plants in total.")
+OFF = [article(f"off{n}", "Company X stock", "Company X shares rose on Tuesday after earnings beat expectations.")
+       for n in range(1, 5)]
+
+
+def test_off_topic_sources_are_read_on_arrival_never_compared_and_never_use_slots():
+    provider = Reader([ON_1, OFF[0], OFF[1], ON_2], {str(a.url) for a in OFF})
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=3, max_searches=3, max_steps=4)
+    result = investigate(request, provider)
+    stances = {str(s.url): s.claim_stance for s in result.sources}
+    assert stances[str(ON_1.url)] == stances[str(ON_2.url)] == "addresses"
+    assert stances[str(OFF[0].url)] == "unrelated" and all(s.stance_basis == "model" for s in result.sources)
+    on_ids = [s.id for s in result.sources if s.claim_stance == "addresses"]
+    assert provider.compared == [tuple(on_ids)]  # only the two on-claim sources were compared
+    assert sum(event.action == "check_claim" for event in result.trace) >= 4
+
+
+def test_off_topic_overflow_is_discarded_after_reading():
+    provider = Reader([ON_1, *OFF, ON_2], {str(a.url) for a in OFF})
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=3, max_searches=5, max_steps=6)
+    result = investigate(request, provider)
+    assert sum(s.claim_stance == "unrelated" for s in result.sources) == 3
+    assert [d.reason for d in result.discarded_sources] == ["Read by the model: it does not address the claim."]
+    assert str(ON_2.url) in {str(s.url) for s in result.sources}  # the slot an off-topic page did not take
+    assert len(provider.compared) == 1
+
+
+# ---- comparison: fast track -----------------------------------------------------------------------
+
+class NoModel(Unclear):
+    def classify(self, claim, earlier, later):
+        raise AssertionError("the model must not be called for this pair")
+
+
+def test_explicit_attribution_is_decided_without_a_model_call():
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=2, max_searches=1, articles=[
+        Article(url="https://wire.example/report", title="Company X considers job cuts", text=CLAIM),
+        Article(url="https://daily.example/story", title="Company X plans layoffs",
+                text="According to https://wire.example/report Company X plans to lay off 5000 employees."),
+    ])
+    result = investigate(request, NoModel())
+    assert result.edges[0].relation == Relation.dependent
+    assert result.edges[0].rationale.startswith("Decided from text evidence")
+    assert any(event.action == "fast_track_edge" for event in result.trace)
+
+
+def test_a_long_copied_passage_is_unclear_without_a_model_call():
+    shared = ("The board of Company X met late on Monday and agreed a restructuring plan that will lay off "
+              "5000 employees across its plants in three states, close two distribution centres and move "
+              "the remaining packaging work to a partner firm before the end of the next financial year.")
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_sources=2, max_searches=1, articles=[
+        Article(url="https://first.example/layoffs", title="Company X layoffs", text=shared),
+        Article(url="https://second.example/layoffs", title="Company X to cut jobs", text="Update: " + shared),
+    ])
+    result = investigate(request, NoModel())
+    edge = result.edges[0]
+    assert edge.relation == Relation.unclear and "word for word" in edge.rationale
+    texts = {s.id: s.text for s in result.sources}
+    assert len(edge.evidence) == 2 and all(e.quote in texts[e.source_id] for e in edge.evidence)
+
+
+# ---- planning ------------------------------------------------------------------------------------
+
+def test_planner_picks_links_by_id_and_sees_what_is_missing():
+    class LinkPlanner(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.states, self.extracted = [], []
+
+        def plan(self, claim, state):
+            json.dumps(state)
+            self.states.append(state)
+            if not self.extracted:
+                return AgentAction(action="extract", link_ids=["L1"], reason="Read the cited statement.")
+            return AgentAction(action="stop", reason="Enough.")
+
+        def extract(self, urls, query):
+            self.extracted.extend(urls)
+            return []
+
+    statement = "https://company-x.example/news/statement"
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_extractions=1, max_steps=3, articles=[
+        Article(url="https://wire.example/report", title="Company X considers job cuts", text=CLAIM, links=[statement])])
+    provider = LinkPlanner()
+    investigate(request, provider)
+    assert provider.extracted == [statement]
+    assert provider.states[0]["allowed_links"][0] == {"id": "L1", "url": statement}
+    assert any("primary source" in gap for gap in provider.states[0]["gaps"])
+
+
+def test_search_for_earlier_coverage_passes_the_before_date():
+    class EarlierSearch(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def plan(self, claim, state):
+            return AgentAction(action="search", query="company x layoffs", before=date(2026, 1, 12),
+                               reason="Look for older coverage.")
+
+        def search(self, query, limit, before=None):
+            self.calls.append(before)
+            return []
+
+    provider = EarlierSearch()
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1), provider)
+    assert provider.calls == [date(2026, 1, 12)]
+    assert any("published before 2026-01-12" in event.detail for event in result.trace)
+
+
+# ---- retrieval: links ----------------------------------------------------------------------------
+
+def test_related_story_sections_and_footers_are_not_citations():
+    from claimgraph.signals import body_links
+    text = ("The ministry said in a statement that the bridge will reopen in May, according to "
+            "[the ministry statement](https://gov.example/statement) issued to reporters on Friday.\n\n"
+            "## Related stories\n\n"
+            "- [Another bridge story that is not about this claim at all](https://other.example/story-one)\n"
+            "- [Yet another story about something else entirely in the city](https://other.example/story-two)\n\n"
+            "© 2026 Example News. All rights reserved. Read our [privacy policy](https://example.com/privacy) "
+            "before you continue reading anything else here.")
+    assert [url for url, _ in body_links(text)] == ["https://gov.example/statement"]
+
+
+def test_own_profile_links_are_ignored_and_a_primary_source_anchors_its_trail():
+    help_page = "https://help.openai.com/en/articles/gpt-5"
+    request = InvestigationRequest(claim="OpenAI announced GPT-5 on August 7, 2025.", mode="offline", articles=[
+        Article(url="https://openai.com/index/introducing-gpt-5", title="Introducing GPT-5",
+                published_at=datetime(2025, 8, 7, tzinfo=UTC),
+                text="We are introducing GPT-5, our best AI system yet, available to everyone starting on August 7, 2025.\n"
+                     "Follow the code and the model cards on [our GitHub organisation page with every repository]"
+                     "(https://github.com/openai) for updates.\n"
+                     f"Questions about access are answered in [the help centre article about GPT-5 access]({help_page}) today."),
+        Article(url="https://botpress.example/blog/gpt-5", title="Everything about GPT-5",
+                published_at=datetime(2025, 10, 1, tzinfo=UTC),
+                text="GPT-5 was officially released by OpenAI on August 7, 2025, according to the "
+                     "[OpenAI announcement post on the company website](https://openai.com/index/introducing-gpt-5).\n"
+                     f"Access questions are covered in [the official help centre article on GPT-5]({help_page}) as well."),
+    ])
+    result = investigate(request)
+    assert not any("github.com" in (u.domain or "") for u in result.upstreams)
+    trail = next(t for t in result.trails if "s1" in t.source_ids)
+    assert trail.anchor_id == "s1" and trail.name == "openai.com"
+
+
+def test_links_to_different_pages_of_one_outlet_need_claim_relevance():
+    from claimgraph.signals import detect_connections
+    claim = "The city council approved the new transit budget on Tuesday."
+
+    def source(sid, host, extra_url):
+        return Source(id=sid, content_hash=sid, url=f"https://{host}/budget", title="Budget approved",
+                      text=f"The city council approved the new transit budget on Tuesday after a long debate.\n"
+                           f"In other news, [the weekend weather looks warm and sunny across the whole region]({extra_url}).")
+
+    different = [source("s1", "a.example", "https://www.theguardian.com/weather/one"),
+                 source("s2", "b.example", "https://www.theguardian.com/football/two")]
+    assert not detect_connections(claim, different)[1]
+    same = [source("s1", "a.example", "https://www.theguardian.com/weather/one"),
+            source("s2", "b.example", "https://www.theguardian.com/weather/one")]
+    assert [u.name for u in detect_connections(claim, same)[1]] == ["The Guardian"]
+
+
+# ---- analysis: statements ------------------------------------------------------------------------
+
+def test_dates_hedges_and_attribution_are_read_from_statements():
+    from claimgraph.statements import attribution, certainty, dates
+    found = {f.text for f in dates("On July 19th, 2024 and 14 January 2026; HALVERN, Jan 14 (Northline); May 2026", 2026)}
+    assert found == {"July 19th, 2024", "Jan 14", "14 January 2026"}
+    assert certainty("Company X may lay off 5000 employees.")[0] == "hedged"
+    assert certainty("Company X will lay off 5000 employees.") == ("definite", None)
+    assert attribution(EARLIER.text.split("\n")[0]) == ("two people familiar with the matter", True)
+
+
+def test_a_changed_date_is_flagged_and_a_distant_date_is_ignored():
+    claim = "Nvidia announced the Blackwell B200 GPU on March 18, 2024."
+    request = InvestigationRequest(claim=claim, mode="offline", articles=[
+        article("a", "Blackwell", "Nvidia announced the Blackwell B200 GPU on March 18, 2024, at its developer conference.",
+                datetime(2024, 3, 18, tzinfo=UTC)),
+        article("b", "Blackwell", "Nvidia announced the Blackwell B200 GPU on March 19, 2024, at its developer conference.",
+                datetime(2024, 3, 19, tzinfo=UTC)),
+        article("c", "Blackwell", "Nvidia announced the Blackwell B200 GPU at GTC, two years after the H100 debuted on "
+                "March 22, 2022.", datetime(2024, 3, 20, tzinfo=UTC)),
+    ])
+    result = investigate(request)
+    assert [(d.source, d.target) for d in result.differences] == [("s1", "s2")]
+    assert "time zones" in result.differences[0].detail
+
+
+def test_a_claim_that_hardened_as_it_spread_is_flagged():
+    request = InvestigationRequest(claim="Company X will lay off 5000 employees.", mode="offline", articles=[
+        article("a", "Company X", "Company X may lay off 5000 employees, a person familiar with the plan said.",
+                datetime(2026, 1, 10, tzinfo=UTC)),
+        article("b", "Company X", "Company X will lay off 5000 employees, the company said in a statement.",
+                datetime(2026, 1, 12, tzinfo=UTC)),
+    ])
+    points = [point.text for point in investigate(request).brief.points]
+    assert any("hardened" in text and "“may lay”" in text for text in points)
+    assert any("unnamed source" in text for text in points)
+
+
+# ---- inspection: archive dates -------------------------------------------------------------------
+
+def test_archive_captures_never_decide_the_earliest_source():
+    from claimgraph.signals import earliest_on_claim
+
+    def source(sid, published=None, archived=None):
+        return Source(id=sid, content_hash=sid, url=f"https://{sid}.example/x", title="t", text=CLAIM,
+                      published_at=published, archived_by=archived)
+
+    stated = source("a", published=datetime(2026, 3, 10, tzinfo=UTC))
+    # Captured long before, like an encyclopaedia page edited later to add the claim.
+    captured_early = source("b", archived=datetime(2023, 8, 4, tzinfo=UTC))
+    assert earliest_on_claim([stated, captured_early]) == "a"
+    assert earliest_on_claim([captured_early]) is None
+
+
+def test_a_dependency_may_run_backwards_only_when_dates_do_not_fix_the_order():
+    from claimgraph.engine import validate_edge
+    from claimgraph.models import Evidence
+    wiki = Source(id="s1", content_hash="w", url="https://en.wikipedia.org/wiki/X", title="X",
+                  text="According to the company announcement, X launched on August 7, 2025.")
+    company = Source(id="s2", content_hash="c", url="https://company.example/x", title="X",
+                     text="We are launching X today, August 7, 2025.")
+    backwards = Edge(source="s2", target="s1", relation=Relation.dependent, rationale="The wiki cites the company.",
+                     evidence=[Evidence(source_id="s1", quote="According to the company announcement, X launched on August 7, 2025.")])
+    assert validate_edge(backwards.model_copy(deep=True), wiki, company).source == "s2"
+    dated_wiki = wiki.model_copy(update={"published_at": datetime(2025, 8, 1, tzinfo=UTC)})
+    dated_company = company.model_copy(update={"published_at": datetime(2025, 8, 7, tzinfo=UTC)})
+    with pytest.raises(ProviderError):
+        validate_edge(backwards.model_copy(deep=True), dated_wiki, dated_company)
+    wrong_side = Edge(source="s1", target="s2", relation=Relation.dependent, rationale="x",
+                      evidence=[Evidence(source_id="s1", quote="According to the company announcement, X launched on August 7, 2025.")])
+    with pytest.raises(ProviderError, match="relies on the other"):
+        validate_edge(wrong_side, wiki, company)
+
+
+def test_model_replies_with_loose_labels_and_echoed_ids_are_normalised(monkeypatch):
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: model_reply(
+        {"source": "A1", "target": "B1", "relation": "Independent", "rationale": "Separate sourcing.",
+         "evidence": ["A1", "B1"]}))
+    edge = provider.classify(CLAIM, EARLIER, LATER)
+    assert (edge.source, edge.target, edge.relation) == ("s1", "s2", Relation.independent)
+    from claimgraph.passages import sentence_key
+    assert sentence_key("a3") == sentence_key("A3.") == sentence_key(" A 3 ") == "A3"
+
+
+def test_the_engine_reads_archive_captures_for_undated_sources():
+    class Archiver(Unclear):
+        def archive_dates(self, urls):
+            return {urls[0]: datetime(2026, 1, 1, tzinfo=UTC)}
+
+    request = InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1,
+                                   articles=[ON_1, ON_2])
+    result = investigate(request, Archiver())
+    assert result.sources[0].archived_by == datetime(2026, 1, 1, tzinfo=UTC)
+    assert result.sources[0].published_at is None
+    assert any("Internet Archive" in event.detail for event in result.trace)
+
+
+def test_first_archive_capture_is_read_from_the_cdx_reply(monkeypatch):
+    from claimgraph import pagedates
+    monkeypatch.setenv("CLAIMGRAPH_ARCHIVE_DATES", "1")
+    monkeypatch.setattr(pagedates.httpx, "get", lambda url, timeout=None, headers=None, params=None: httpx.Response(
+        200, json=[["timestamp"], ["20240318012345"]], request=httpx.Request("GET", url)))
+    found = pagedates.archive_many(["https://news.example/story"])
+    assert found == {"https://news.example/story": datetime(2024, 3, 18, 1, 23, 45, tzinfo=UTC)}
+
+
+def test_page_date_requests_connect_to_the_checked_address(monkeypatch):
+    from claimgraph import pagedates
+    monkeypatch.setattr(pagedates.socket, "getaddrinfo",
+                        lambda host, port, type=0: [(2, 1, 6, "", ("93.184.216.34", 443))])
+    seen = {}
+
+    class FakeResponse:
+        is_redirect = False
+        status_code = 200
+        headers = {"content-type": "text/html"}
+
+        def iter_bytes(self):
+            yield b'<meta property="article:published_time" content="2024-03-18T01:15:34Z">'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def stream(self, method, url, headers=None, extensions=None):
+            seen.update(url=url, host=headers["Host"], sni=extensions["sni_hostname"])
+            return FakeResponse()
+
+    monkeypatch.setattr(pagedates.httpx, "Client", FakeClient)
+    assert pagedates.fetch_published_at("https://news.example/story?id=1").year == 2024
+    assert seen == {"url": "https://93.184.216.34/story?id=1", "host": "news.example", "sni": "news.example"}
+
+
+# ---- API: jobs, cancellation, streaming, reviews, deletion, preview ------------------------------
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(tmp_path / "api.sqlite3"))
+    monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def wait_for(test_client, job_id):
+    for _ in range(200):
+        job = test_client.get(f"/v1/investigation-jobs/{job_id}").json()
+        if job["status"] in ("complete", "failed", "cancelled"):
+            return job
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+def test_jobs_are_saved_and_survive_a_restart(tmp_path, monkeypatch):
+    from claimgraph.storage import Store
+    db = tmp_path / "jobs.sqlite3"
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(db))
+    monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
+    stuck = "11111111-1111-1111-1111-111111111111"
+    Store(str(db)).save_job({"id": stuck, "claim": CLAIM, "status": "running", "events": [], "sources": [],
+                             "edges": [], "report_id": None, "error": None})
+    with TestClient(app) as first:
+        job = first.post("/v1/investigation-jobs", json=demo_payload()).json()
+        done = wait_for(first, job["id"])
+        assert first.get(f"/v1/investigation-jobs/{stuck}").json()["status"] == "failed"
+    with TestClient(app) as second:
+        again = second.get(f"/v1/investigation-jobs/{job['id']}").json()
+    assert done["status"] == again["status"] == "complete"
+    assert again["report"]["id"] == done["report"]["id"]
+
+
+def test_cancelling_stops_the_investigation_and_keeps_partial_evidence(client):
+    from claimgraph.models import InvestigationRequest as Request
+    flag = {"stop": False}
+
+    def progress(event, sources, edges):
+        if len(sources) >= 2:
+            flag["stop"] = True
+
+    result = investigate(Request.model_validate(demo_payload()), progress_callback=progress,
+                         cancel_check=lambda: flag["stop"])
+    assert result.stop_reason == "cancelled" and 2 <= len(result.sources) < 6
+    assert any("cancelled" in warning for warning in result.warnings)
+    assert client.post("/v1/investigation-jobs/00000000-0000-0000-0000-000000000000/cancel").status_code == 404
+    job = client.post("/v1/investigation-jobs", json=demo_payload()).json()
+    wait_for(client, job["id"])
+    finished = client.post(f"/v1/investigation-jobs/{job['id']}/cancel")
+    assert finished.status_code == 200 and finished.json()["status"] == "complete"
+
+
+def test_progress_streams_as_server_sent_events(client):
+    job = client.post("/v1/investigation-jobs", json=demo_payload()).json()
+    with client.stream("GET", f"/v1/investigation-jobs/{job['id']}/events") as response:
+        assert response.headers["content-type"].startswith("text/event-stream")
+        snapshots = [json.loads(line[6:]) for line in response.iter_lines() if line.startswith("data: ")]
+    assert snapshots[-1]["status"] == "complete" and snapshots[-1]["report"]["sources"]
+
+
+def test_reviews_are_kept_apart_from_the_report_and_deleted_with_it(client):
+    report = client.post("/v1/investigations", json=demo_payload()).json()
+    rid = report["id"]
+    url = f"/v1/investigations/{rid}/reviews"
+    assert client.post(url, json={"source": "s1", "target": "s99", "verdict": "correct"}).status_code == 422
+    saved = client.post(url, json={"source": "s1", "target": "s6", "verdict": "incorrect", "label": "update",
+                                   "note": "The port revised its own schedule.", "reviewer": "A"})
+    assert saved.status_code == 201 and saved.json()["label"] == "update"
+    assert len(client.get(url).json()["items"]) == 1
+    assert client.get(f"/v1/investigations/{rid}").json() == report  # the report is unchanged
+    preflight = client.options(f"/v1/investigations/{rid}", headers={
+        "Origin": "http://localhost:5173", "Access-Control-Request-Method": "DELETE"})
+    assert preflight.status_code == 200
+    assert client.delete(f"/v1/investigations/{rid}").status_code == 204
+    assert client.get(f"/v1/investigations/{rid}").status_code == 404
+    assert client.app.state.store.reviews(rid) == []
+
+
+def test_claim_preview_flags_questions_and_parts_and_finds_earlier_runs(client):
+    client.post("/v1/investigations", json=demo_payload())
+    first = client.post("/v1/claim-preview", json={"claim": demo_payload()["claim"]}).json()
+    assert first["previous"] and "six months" in first["figures"] and first["date"] is None
+    question = client.post("/v1/claim-preview", json={"claim": "Did Democrats win the US House and Senate?"}).json()
+    assert any("question" in warning for warning in question["warnings"])
+    assert question["parts"] == ["Did Democrats win the US House?", "Did Democrats win the Senate?"]
+    joint = client.post("/v1/claim-preview", json={"claim": "Microsoft and Activision announced a merger in 2022."}).json()
+    assert joint["parts"] == []
+
+
+# ---- evaluation ----------------------------------------------------------------------------------
+
+def test_labels_export_and_scoring_with_agreement(tmp_path):
+    from claimgraph.evaluate import evaluate_labels, run_summary
+    from claimgraph.labels import export_rows, review_rows
+    from claimgraph.storage import Store
+    store = Store(str(tmp_path / "labels.sqlite3"))
+    report = investigate(InvestigationRequest.model_validate(demo_payload()))
+    store.save(report)
+    store.add_review(report.id, {"source": "s1", "target": "s2", "verdict": "correct"})
+    rows = export_rows(store)
+    tasks = {row["task"] for row in rows}
+    assert tasks == {"pair", "earliest", "difference"}
+    assert all("text" not in json.dumps(row["a"]) for row in rows if "a" in row)
+    pairs = [row for row in rows if row["task"] == "pair"]
+    for row in pairs:  # two annotators who agree with the system except on one pair
+        row["annotator_1"] = row["annotator_2"] = row["system"]
+    pairs[0]["annotator_2"] = "independent"
+    pairs[0]["gold"] = pairs[0]["system"]
+    for row in rows:
+        if row["task"] == "earliest":
+            row["annotator_1"] = row["annotator_2"] = row["system"]
+        if row["task"] == "difference":
+            row["annotator_1"] = row["annotator_2"] = True
+    result = evaluate_labels(rows)
+    assert result["system_vs_gold"]["accuracy"] == 1.0
+    assert result["annotator_agreement"]["pairs"] == len(pairs) and result["annotator_agreement"]["cohen_kappa"] < 1
+    assert result["earliest_source_accuracy"] == 1.0 and result["figure_difference_precision"] == 1.0
+    assert review_rows(store)[0]["annotator_1"] == "dependent"
+    assert run_summary(store)["reports"] == 1
