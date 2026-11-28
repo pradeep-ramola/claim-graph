@@ -42,7 +42,10 @@ def stop(process: subprocess.Popen) -> None:
         return
     if os.name == "nt":
         # npm starts Vite as a child process; stop the whole tree.
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            process.kill()
     else:
         process.send_signal(signal.SIGINT)
         try:
