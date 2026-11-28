@@ -26,7 +26,15 @@ Run `python -m claimgraph.evaluate` for the offline baseline. With configured pr
 | Abstention | Predicted unclear / all pairs | Report alongside coverage and F1 |
 | Resource bounds | Observed sources/searches vs configured caps; time including in-flight overrun | No source/search cap violations |
 
-Undefined denominators are reported as null, never perfect scores. F1 in the included runner uses zero for classes without support and explicitly names its five-class convention. Real evaluation should report label support. Exact-quote grounding is a mechanical guarantee rather than proof that a relationship is semantically valid. Live temporal and token-cost measures need provider integration instrumentation; they are not currently automatically scored.
+Undefined denominators are reported as null, never perfect scores. F1 in the included runner uses zero for classes without support and explicitly names its five-class convention. Real evaluation should report label support. Exact-quote grounding is a mechanical guarantee rather than proof that a relationship is semantically valid. Each live report now records its provider usage (model calls, prompt and answer tokens, searches, extractions, cache hits), and `python -m claimgraph.evaluate --runs` summarises duration, usage, stop reasons and the share of comparisons that resolved across saved runs.
+
+## Labelling workflow
+
+1. Export judgements from saved reports: `python -m claimgraph.labels export --out evaluation/labels/to_label.jsonl`. Each line is one task: `pair` (the relationship between two compared sources), `earliest` (which source is earliest about the claim) or `difference` (whether a flagged figure difference is real). Lines carry URLs, titles and short exact quotes, never full article text.
+2. Two teammates fill `annotator_1` and `annotator_2` independently: a relation label for `pair`, a source ID for `earliest`, and `true` or `false` for `difference`. A third person fills `gold` only where they disagree.
+3. In-app reviews ("Looks right", "Looks wrong" with a corrected label) can be exported with `python -m claimgraph.labels reviews --out evaluation/labels/reviews.jsonl`. They count as single-annotator labels; "no link" maps to `unclear`.
+4. Score with `python -m claimgraph.evaluate --labels FILE`. The runner reports Cohen's kappa and percent agreement between the two annotators, then compares the system with gold: accuracy, five-class macro-F1, dependency precision and recall, false-independence rate, abstention, earliest-source accuracy and figure-difference precision. Gold is the adjudicated label if present, else the annotators' shared label, else a single annotator's label; the output counts how many labels came from each basis, and unresolved disagreements are excluded rather than guessed.
+5. Before changing analysis code, record `python -m claimgraph.evaluate --snapshot before.json`; afterwards `--check-snapshot before.json` lists every saved report whose trails, statements, differences, classified links, earliest source or headline changed.
 
 ## Failure and ablation studies
 

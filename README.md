@@ -27,7 +27,7 @@ When the same claim appears across many outlets, article count alone does not es
 | Five relationship labels | Implemented |
 | SQLite report persistence and investigation trace | Implemented |
 | FastAPI and graph JSON endpoints | Implemented |
-| Human-labelled real-news evaluation | Planned |
+| Human-labelled real-news evaluation | Tooling implemented (export, reviews, agreement, metrics); labels pending |
 | Configurable React lineage workbench | Implemented |
 | Deterministic connection signals (links, outlet credits, wire datelines, copied passages) | Implemented |
 | Unretrieved upstream nodes, evidence trails, and plain-language brief | Implemented |
@@ -35,6 +35,14 @@ When the same claim appears across many outlets, article count alone does not es
 | Figure differences between statements ("six months" vs "eight months") | Implemented |
 | Routed, labelled evidence map and side-by-side Claims view | Implemented |
 | Publication dates from page metadata, article URL, or labelled byline | Implemented |
+| Classifier and claim check cite numbered sentences, so evidence is always an exact quotation | Implemented |
+| Claim check as each source arrives; off-topic sources use no slots and no comparisons | Implemented |
+| Pairs decided from text evidence without a model call (explicit attribution, long copied passages) | Implemented |
+| Provider cache and per-report usage (model calls, tokens, searches, cache hits) | Implemented |
+| Background jobs saved in SQLite, cancellation, and streamed progress | Implemented |
+| Claim preview, earlier-run comparison, link reviews, and report deletion | Implemented |
+| Dates, hedging and attribution read from each claim statement | Implemented |
+| Lint, type check, unit tests and a browser smoke test in CI | Implemented |
 
 ## Agent workflow
 
@@ -47,11 +55,11 @@ Python validates budgets, queries, and permitted URLs
     ↓
 Tavily searches the web or extracts supplied/discovered URLs
     ↓
-Inspect full text, links, dates, and attribution
+Inspect full text, links, dates, and attribution; check each source against the claim
     ↓
-Compare source pairs with Buffalo BullsAI
+Decide pairs from text evidence where possible; otherwise compare numbered sentences with Buffalo BullsAI
     ↓
-Validate source IDs and verbatim evidence
+Validate source IDs, dependency direction, and cited sentences
     ↓
 Replan from discovered citations or unresolved evidence
     ↓
@@ -60,7 +68,13 @@ Build the source-lineage graph
 Persist an evidence-backed report and audit trace
 ```
 
-Each planning decision depends on the accumulated sources, relationships, discovered URLs, trace, and remaining budgets. The LLM may propose only schema-validated actions, extraction is limited to URLs supplied by the user or observed in retrieved evidence, and a conservative deterministic policy takes over if planning fails.
+Each planning decision depends on the accumulated sources, relationships, discovered links, a list of evidence gaps (no primary source yet, undated sources, outlets credited but not retrieved, off-topic results), the trace, and remaining budgets. The LLM may propose only schema-validated actions; it picks links to follow by ID from the observed list, so it cannot invent a URL, and it can search for coverage older than the earliest source found. A conservative deterministic policy takes over if planning fails.
+
+**Comparisons cite sentence numbers.** The classifier receives the most relevant numbered sentences of each article (claim terms, attribution, links, the opening lines) instead of two whole articles, and cites sentence IDs as evidence. Every ID maps to an exact substring of the retrieved text, so evidence can no longer fail verbatim validation, and each call is a fraction of the size. Replies with loose labels or echoed IDs are normalised; a dependency must be backed by a sentence from the article that relies on the other, and may run backwards only when no publication dates fix the order.
+
+**Off-topic results are read on arrival.** In live mode the model checks each candidate against the claim before it takes a source slot. Off-topic pages are kept for context (up to three) but never compared and never counted, so the budget goes to sources about the claim.
+
+**Some pairs need no model call.** Explicit attribution found in the text (a quoted URL, "according to Reuters", a wire dateline) is accepted directly unless the two statements give different figures, and a verbatim passage of 40 or more words without credit is recorded as unclear, since copying rules out independence.
 
 ## Connection signals and evidence trails
 
@@ -125,11 +139,13 @@ Python 3.11 or newer is required.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e '.[test]'
+.\.venv\Scripts\python -m pip install -e '.[dev]'
 .\.venv\Scripts\python -m uvicorn claimgraph.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open the interactive API at http://127.0.0.1:8000/docs.
+Open the interactive API at http://127.0.0.1:8000/docs. The API does not reload on its own: restart it after
+changing backend code. To start the API and the web interface together, run `python scripts/dev.py`
+(Ctrl+C stops both); it refuses to start if port 8000 or 5173 is already taken.
 
 The server automatically reads a repository-local `.env` for development while
 preserving values already set in the shell. Provider credentials remain on the
@@ -221,9 +237,16 @@ Set `CLAIMGRAPH_FETCH_DATES=0` to disable these requests entirely.
 |---|---|---|
 | `GET` | `/health` | Liveness and live-configuration presence |
 | `GET` | `/v1/workflow` | Code-defined workflow states, transitions, and loop limits |
+| `POST` | `/v1/claim-preview` | Terms, date and figures the claim will be searched for, wording warnings, split suggestions, earlier runs |
 | `POST` | `/v1/investigations` | Run and persist an investigation |
+| `POST` | `/v1/investigation-jobs` | Start an investigation in the background |
+| `GET` | `/v1/investigation-jobs/{id}` | Job status, progress and the finished report (survives a restart) |
+| `GET` | `/v1/investigation-jobs/{id}/events` | Server-sent events with each progress snapshot |
+| `POST` | `/v1/investigation-jobs/{id}/cancel` | Stop a job; it saves what it has found so far |
 | `GET` | `/v1/investigations?limit=20&offset=0` | Paginated report identifiers |
-| `GET` | `/v1/investigations/{id}` | Complete report |
+| `GET` | `/v1/investigations/{id}` | Complete report (older reports are re-analysed in memory; reading never writes) |
+| `DELETE` | `/v1/investigations/{id}` | Delete a report and its reviews |
+| `GET`, `POST` | `/v1/investigations/{id}/reviews` | Read or add a person's judgement of one link; reviews never change the report |
 | `GET` | `/v1/investigations/{id}/graph` | Nodes, annotated relationship edges, connection signals, upstreams, trails, claim statements and figure differences |
 
 Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Authorization: Bearer <token>` to investigation endpoints. The current shared-token and shared-store design is intended for a local team prototype, not a multi-tenant deployment.
@@ -231,13 +254,34 @@ Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Au
 ## Test and evaluate
 
 ```powershell
+.\.venv\Scripts\python -m ruff check .
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m claimgraph.evaluate
 cd frontend
+npm run lint
 npm run build
 ```
 
-The checked-in evaluation data is synthetic and validates the harness, not real-world accuracy. The proposal's performance targets require a held-out, human-reviewed news dataset.
+The browser smoke test runs the real UI against a real API with the sample story. It needs Playwright's
+Chromium (`pip install -e '.[e2e]'`, then `python -m playwright install chromium`):
+
+```powershell
+$env:CLAIMGRAPH_E2E = "1"; .\.venv\Scripts\python -m pytest -q tests/e2e
+```
+
+The checked-in evaluation data is synthetic and validates the harness, not real-world accuracy. The proposal's
+performance targets require a held-out, human-reviewed news dataset; the tooling for it is in place:
+
+```powershell
+python -m claimgraph.labels export --out evaluation/labels/to_label.jsonl   # judgements for two annotators
+python -m claimgraph.labels reviews --out evaluation/labels/reviews.jsonl  # in-app reviews as labels
+python -m claimgraph.evaluate --labels evaluation/labels/to_label.jsonl     # agreement and accuracy
+python -m claimgraph.evaluate --runs                                       # time, cost and resolution of saved runs
+python -m claimgraph.evaluate --snapshot before.json                       # then --check-snapshot before.json
+python -m claimgraph.migrate                                               # store re-analysed saved reports
+```
+
+See [docs/evaluation.md](docs/evaluation.md) for the labelling protocol.
 
 ## Five-minute checkpoint demo
 
@@ -275,21 +319,20 @@ request. Never display `.env` or provider keys during the demo.
 | Live end-to-end run | `examples/checkpoint-live.json`, the saved report summary, and its Trace tab |
 | Two or more called and tested tools | `plan_action`, `search`, `extract`, and `compare` events in the trace; provider/planner/engine tests in `tests/test_claimgraph.py` |
 | Workflow graph in code | `claimgraph/workflow.py` or `GET /v1/workflow` |
-| At least 10 tests | `python -m pytest -q` (currently 54 passing tests) |
+| At least 10 tests | `python -m pytest -q` (currently 83 passing tests, plus a browser smoke test) |
 | Setup from repository | The PowerShell commands in **Run locally**, followed by `/health` |
 | Clean repository | `.env`, virtual environments, caches, SQLite files, `node_modules`, and build output are covered by `.gitignore`; no notebook is required |
 
 ## Current limitations and roadmap
 
-- Investigations are synchronous; long live runs currently keep the browser request open rather than streaming progress from a background job.
-- Publication dates, authors, source types, and named attribution may be missing from retrieved material.
+- Jobs run in a small in-process pool and are saved to SQLite; a server restart marks unfinished jobs as interrupted rather than resuming them.
+- Publication dates, authors, source types, and named attribution may be missing from retrieved material. For undated pages the report shows the Internet Archive's first capture as context only: a capture shows that a page existed, not that it carried the claim then, so it never decides the earliest source.
 - Supplied and discovered links can be extracted through Tavily, but inaccessible and paywalled pages remain unavailable.
-- Exact-quote validation can reject non-unclear model evidence when readable text differs from raw Markdown formatting; optional invalid evidence is dropped from `unclear` results while preserving the rationale.
 - Earliest available means earliest dated source in the retrieval scope, not a guaranteed global origin.
 - Independent reporting is accepted only with explicit evidence of distinct primary sourcing.
-- Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal evaluation.
+- Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal, human-labelled evaluation; `python -m claimgraph.evaluate --runs` already reports time, cost and resolution for saved runs.
 
-The next product milestone is a durable job queue with cancellation and progress streaming, followed by human-reviewed real-news evaluation.
+The next milestone is the human-labelled real-news evaluation, using the labelling tools and in-app reviews.
 
 ## Documentation
 
@@ -327,4 +370,4 @@ ClaimGraph does not determine truth from article counts, treat repeated reportin
 
 ## Status
 
-🚧 **In development** — the agent backend and configurable end-user workbench are operational; durable background execution and human-reviewed evaluation remain in progress.
+🚧 **In development** — the agent backend, background jobs and the end-user workbench are operational; the human-labelled evaluation remains in progress.
