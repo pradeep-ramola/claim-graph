@@ -690,7 +690,8 @@ def build_lineages(sources: list[Source], edges: list[Edge],
 ProgressCallback = Callable[[Event, list[Source], list[Edge]], None]
 CancelCheck = Callable[[], bool]
 # Off-topic sources the model has read are kept for context, up to this many; they never use source slots.
-MAX_OFF_CLAIM = 0  # off-topic pages are left out (listed with a reason), never kept on the map
+MAX_OFF_CLAIM = 0
+FINISH_SECONDS = 30  # after the time budget, for the claim checks and analysis that finish a report  # off-topic pages are left out (listed with a reason), never kept on the map
 # A verbatim passage this long rules out independence on its own.
 FAST_TRACK_SHARED_WORDS = 40
 audit = logging.getLogger("claimgraph.audit")
@@ -726,6 +727,10 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 progress_callback: ProgressCallback | None = None,
                 cancel_check: CancelCheck | None = None) -> Report:
     start = time.monotonic()
+    if provider is not None and hasattr(provider, "deadline"):
+        # Every provider call ends by the budget plus a short allowance to finish the report: one slow
+        # gateway must not hold a run for many minutes (a live check once took 890 s against 150).
+        provider.deadline = start + request.max_seconds + FINISH_SECONDS
     report_id = str(uuid4())
     sources: list[Source] = []
     edges: list[Edge] = []

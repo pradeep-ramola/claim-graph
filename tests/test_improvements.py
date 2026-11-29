@@ -1096,7 +1096,8 @@ def test_disagreeing_sources_are_reread_sentence_by_sentence_before_the_answer_c
     provider = Rereader()
     result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
                                               articles=[VIRAL, *AUSTRALIA_WON]), provider)
-    assert len(provider.reread) == 3
+    # Each dispute is confirmed as it arrives (2), then the conflict has every side read again (3).
+    assert len(provider.reread) == 5
     assert [source.claim_position for source in result.sources] == ["neutral", "disputes", "disputes"]
     assert result.answer.headline == "Retrieved reporting disputes the claim"
     assert result.brief.points[0].text == ("2 sources dispute the claim, and none reports it as stated. "
@@ -1158,11 +1159,29 @@ def test_hub_pages_are_not_articles():
     assert is_index_page(image, WORLD_CUP)
 
 
-def test_sources_that_agree_are_not_read_again():
+def test_disputes_are_confirmed_once_and_agreeing_sources_are_not_read_again():
     provider = Rereader()
-    investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
-                                     articles=AUSTRALIA_WON), provider)
-    assert provider.reread == []
+    result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=AUSTRALIA_WON), provider)
+    assert sorted(provider.reread) == sorted(article.text.split(". ")[0] + "." for article in AUSTRALIA_WON)
+    assert [source.claim_position for source in result.sources] == ["disputes", "disputes"]
+
+
+def test_a_dispute_about_another_match_is_not_kept_as_a_dispute():
+    from claimgraph.signals import check_claim
+
+    class Overreading:
+        def claim_stance(self, claim, source, period=None):
+            return "addresses", "New Zealand beat India by 4 wickets in the fourth ODI in Auckland.", "disputes"
+
+        def sentence_position(self, claim, title, sentence, period=None, published_at=None):
+            return "neutral"  # read with its title and date: another match, not India against Sri Lanka
+
+    preview = Article(url="https://www.espncricinfo.com/story/nz-ind-preview", title="NZ vs IND 5th ODI preview",
+                      text="New Zealand beat India by 4 wickets in the fourth ODI in Auckland. The fifth is on Sunday.")
+    stance, quote, position = check_claim(Overreading(), "india lost to srilanka cricket match nov 2026", preview,
+                                          "November 2026")
+    assert position != "disputes"
 
 
 # ---- slow servers cannot hold a run past its time budget --------------------------------------------
@@ -1324,3 +1343,29 @@ def test_live_check_expectations_name_what_went_wrong():
     assert any(problem.startswith("took 400 s") for problem in problems)
     checks = json.loads(LIVE_CHECKS.read_text(encoding="utf-8"))
     assert len(checks) >= 5 and all(check["claim"] and check["expect"] for check in checks)
+
+
+
+def test_no_provider_call_starts_after_the_run_deadline(monkeypatch):
+    import time as clock
+    provider = live_provider(monkeypatch)
+    calls = []
+    monkeypatch.setattr("claimgraph.providers.httpx.post", lambda *args, **kwargs: calls.append(1))
+    provider.deadline = clock.monotonic() - 1
+    with pytest.raises(ProviderError, match="time budget is used up"):
+        provider._post("https://api.tavily.com/search", {"query": "x"})
+    assert calls == []
+
+
+def test_a_run_gives_its_provider_a_deadline():
+    import time as clock
+
+    from claimgraph.engine import FINISH_SECONDS
+
+    class Timed(Unclear):
+        deadline = None
+
+    provider = Timed()
+    started = clock.monotonic()
+    investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1, max_seconds=40), provider)
+    assert started + 40 + FINISH_SECONDS - 1 <= provider.deadline <= clock.monotonic() + 40 + FINISH_SECONDS

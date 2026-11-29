@@ -610,7 +610,9 @@ def check_claim(provider, claim: str, article, period: str | None = None) -> tup
     stance, quote = settle_stance(stance, quote, article.text)
     position = position if stance == "addresses" else None
     rereads = hasattr(provider, "sentence_position")
-    if rereads and needs_reread(position, quote):
+    # A dispute turns the answer into "disputes the claim", so it is always confirmed: a sentence about another
+    # match or occasion ("New Zealand beat India") must not dispute a claim about India and Sri Lanka.
+    if rereads and (needs_reread(position, quote) or position == "disputes"):
         position = reread_position(provider, claim, article.title, quote, period, article.published_at) or position
     if not OUTCOME_CUE.search(claim):
         return stance, quote, position

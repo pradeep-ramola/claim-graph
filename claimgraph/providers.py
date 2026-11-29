@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, date, datetime, timedelta
@@ -82,6 +83,8 @@ class LiveProvider:
         # A permanent authentication failure should cost one request, not one
         # request for every planner/classifier/repair call in an investigation.
         self._blocked_providers: dict[str, str] = {}
+        # Set by the engine for each run (time.monotonic()); no provider call starts or runs past it.
+        self.deadline: float | None = None
         self.cache = ProviderCache()
         self._usage_lock = threading.Lock()
         self.usage: dict[str, int] = {key: 0 for key in USAGE_KEYS}
@@ -101,13 +104,20 @@ class LiveProvider:
         if provider in self._blocked_providers:
             raise ProviderError(self._blocked_providers[provider], repairable=False)
         for attempt in range(2):
+            limit = REQUEST_SECONDS
+            if self.deadline is not None:
+                remaining = self.deadline - time.monotonic()
+                if remaining < 1:
+                    raise ProviderError("The investigation's time budget is used up, so no further provider call "
+                                        "was made.", repairable=False)
+                limit = min(limit, remaining)
             try:
-                future = _REQUESTS.submit(httpx.post, url, json=payload, headers=headers, timeout=20)
+                future = _REQUESTS.submit(httpx.post, url, json=payload, headers=headers, timeout=min(20.0, limit))
                 try:
-                    response = future.result(timeout=REQUEST_SECONDS)
+                    response = future.result(timeout=limit)
                 except FutureTimeout:
                     future.cancel()
-                    raise httpx.ReadTimeout(f"no complete reply within {REQUEST_SECONDS:.0f} s") from None
+                    raise httpx.ReadTimeout(f"no complete reply within {limit:.0f} s") from None
                 if response.status_code in (429, 502, 503, 504) and attempt == 0:
                     continue
                 response.raise_for_status()
