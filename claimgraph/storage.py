@@ -103,10 +103,25 @@ class Store:
             row = db.execute("SELECT body FROM jobs WHERE id=?", (identifier,)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def interrupt_jobs(self) -> int:
-        """Mark jobs that were still running when the server stopped as failed."""
+    def resumable_jobs(self, within_minutes: int = 60) -> list[dict]:
+        """Unfinished jobs that may start again after a restart.
+
+        Only jobs that kept their request, changed in the last ``within_minutes`` and have not
+        already been started again once: a restart days later, or a crash loop, never spends
+        provider credits on its own.
+        """
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT body FROM jobs WHERE status IN ('queued', 'running') "
+                              "AND updated_at >= datetime('now', ?)", (f"-{int(within_minutes)} minutes",)).fetchall()
+        jobs = [json.loads(body) for (body,) in rows]
+        return [job for job in jobs if job.get("request") and not job.get("resumed")]
+
+    def interrupt_jobs(self, keep: set[str] | frozenset[str] = frozenset()) -> int:
+        """Mark jobs that were still running when the server stopped as failed, except those in ``keep``."""
         with closing(self.connect()) as db, db:
-            rows = db.execute("SELECT id, body FROM jobs WHERE status IN ('queued', 'running')").fetchall()
+            rows = [(identifier, body) for identifier, body in
+                    db.execute("SELECT id, body FROM jobs WHERE status IN ('queued', 'running')").fetchall()
+                    if identifier not in keep]
             for identifier, body in rows:
                 job = json.loads(body)
                 job.update(status="failed", error=INTERRUPTED)

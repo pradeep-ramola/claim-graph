@@ -29,7 +29,7 @@ export interface DiscardedSource {
   title: string;
   reason: string;
   /** Why it was left out; older reports have none. */
-  category?: "off_topic" | "different_story" | "earlier_occasion" | "not_an_article" | null;
+  category?: "off_topic" | "different_story" | "earlier_occasion" | "not_an_article" | "unreadable" | null;
   published_at?: string | null;
   /** The page as it was read, kept so a correction can be re-checked. */
   text?: string | null;
@@ -237,6 +237,8 @@ export interface InvestigationJob {
   edges: Edge[];
   report: Report | null;
   error: string | null;
+  /** How many times the run started again because the server restarted. */
+  resumed?: number;
 }
 
 export type ReviewVerdict = "correct" | "incorrect" | "unsure";

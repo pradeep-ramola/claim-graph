@@ -1136,8 +1136,13 @@ def test_a_page_read_as_off_the_claim_gets_a_second_look_when_it_states_the_outc
     claim = "india lost to srilanka cricket match nov 2026"
     stance, quote, position = check_claim(Hesitant("addresses"), claim, post, "November 2026")
     assert (stance, position) == ("addresses", "supports") and quote.startswith("Tilak Varma-led India A lost")
-    # Kept only when the second reading of the page agrees.
-    assert check_claim(Hesitant("related"), claim, post, "November 2026")[0] == "related"
+
+    class Doubtful(Hesitant):
+        def sentence_position(self, claim, title, sentence, period=None, published_at=None):
+            return "neutral"  # read with its title and date, the sentence is about another occasion
+
+    # Kept only when the sentence, read on its own, reports or disputes the claimed event.
+    assert check_claim(Doubtful("addresses"), claim, post, "November 2026")[0] == "related"
     # A preview names the teams but states no outcome, so it gets no second look.
     preview = post.model_copy(update={"text": "India A meet Sri Lanka A in the semi-final in Doha on Wednesday."})
     provider = Hesitant("addresses")
@@ -1231,3 +1236,91 @@ def test_menus_never_count_as_a_page_opening():
                                                    limit=6, lede=3)]
     assert any(sentence.startswith("Spain have won the Euro 2024 final") for sentence in shown)
     assert not any("Skip to section" in sentence for sentence in shown)
+
+
+
+def test_a_result_line_for_another_match_is_never_a_second_look_sentence():
+    from claimgraph.signals import outcome_sentence
+    claim = "india lost to srilanka cricket match nov 2026"
+    widget = "Group results\n\nMatch tied (Sri Lanka A won the Super Over)\n\nIndia A won by 66 runs\n"
+    assert outcome_sentence(claim, widget, 3, distinct_needed=2) is None
+    result = widget + "\nSri Lanka A beat India A by 8 wickets\n"
+    assert outcome_sentence(claim, result, 3, distinct_needed=2) == "Sri Lanka A beat India A by 8 wickets"
+
+
+def test_the_sentence_check_is_told_the_page_title_and_date(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(
+        json.loads(payload["messages"][1]["content"])) or model_reply({"position": "neutral"}))
+    provider.sentence_position(CLAIM, "Kohli, Rahul combine as India start World Cup campaign",
+                               "India deliver a statement with a win over Australia.", "2023",
+                               published_at=datetime(2023, 10, 8, tzinfo=UTC))
+    assert sent[0]["title"].startswith("Kohli, Rahul") and sent[0]["published_at"].startswith("2023-10-08")
+
+
+
+def test_a_blocked_page_is_left_out_as_unreadable_without_a_model_call():
+    class Counting(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.checked = []
+
+        def claim_stance(self, claim, source, period=None):
+            self.checked.append(str(source.url))
+            return "addresses", source.text.split(".")[0] + ".", "supports"
+
+    blocked = Article(url="https://www.cricinfo.com/records/tournament/x", title="Access Denied",
+                      text="You don't have permission to access this page on this server. Reference #18.2f6.")
+    cloudflare = Article(url="https://news.example/story", title="news.example",
+                         text="Just a moment... Enable JavaScript and cookies to continue")
+    story = Article(url=LATER.url, title=LATER.title, text=LATER.text)
+    provider = Counting()
+    result = investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1,
+                                              articles=[blocked, cloudflare, story]), provider)
+    assert [item.category for item in result.discarded_sources] == ["unreadable", "unreadable"]
+    assert result.discarded_sources[0].reason.startswith("The page could not be read")
+    assert provider.checked == [str(story.url)]
+
+
+
+def test_a_recent_unfinished_job_starts_again_after_a_restart(tmp_path, monkeypatch):
+    from claimgraph.storage import Store
+    db = tmp_path / "resume.sqlite3"
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(db))
+    monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
+    store = Store(str(db))
+    fresh, again, old = ("22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333",
+                         "44444444-4444-4444-4444-444444444444")
+    request = InvestigationRequest.model_validate(demo_payload()).model_dump(mode="json")
+    base = {"claim": demo_payload()["claim"], "status": "running", "events": [], "sources": [], "edges": [],
+            "report_id": None, "error": None, "request": request}
+    store.save_job({**base, "id": fresh, "resumed": 0})
+    store.save_job({**base, "id": again, "resumed": 1})  # already started again once
+    store.save_job({**base, "id": old, "resumed": 0})
+    import sqlite3
+    connection = sqlite3.connect(db)
+    connection.execute("UPDATE jobs SET updated_at = datetime('now', '-3 hours') WHERE id = ?", (old,))
+    connection.commit()
+    connection.close()
+    with TestClient(app) as client:
+        done = wait_for(client, fresh)
+        assert done["status"] == "complete" and done["resumed"] == 1 and "request" not in done
+        assert client.get(f"/v1/investigation-jobs/{again}").json()["status"] == "failed"
+        assert client.get(f"/v1/investigation-jobs/{old}").json()["status"] == "failed"
+
+
+
+
+def test_live_check_expectations_name_what_went_wrong():
+    from claimgraph.evaluate import LIVE_CHECKS, expectation_problems
+    report = investigate(InvestigationRequest.model_validate(demo_payload()))
+    answer = report.answer.status.value
+    assert expectation_problems(report, {"answer": answer, "min_sources": 2}, 30) == []
+    problems = expectation_problems(report, {"answer": "disputed", "max_sources": 1, "no_url": ["wire"]}, 400)
+    assert f"answer was {answer}, expected disputed" in problems
+    assert any(problem.startswith("kept 6 source(s), expected at most 1") for problem in problems)
+    assert any(problem.startswith("kept a page it must not (wire)") for problem in problems)
+    assert any(problem.startswith("took 400 s") for problem in problems)
+    checks = json.loads(LIVE_CHECKS.read_text(encoding="utf-8"))
+    assert len(checks) >= 5 and all(check["claim"] and check["expect"] for check in checks)

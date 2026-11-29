@@ -71,6 +71,23 @@ def claim_terms(value: str) -> set[str]:
     return {token for token in tokens if token not in STOP_WORDS and (len(token) >= 3 or token.isdigit())}
 
 
+BLOCKED_TITLE = re.compile(
+    r"^\s*(access denied|just a moment\W*|attention required!?(\s*\|\s*cloudflare)?|403 forbidden|forbidden|"
+    r"request rejected|pardon our interruption|are you a robot\??|robot or human\??|bot verification|"
+    r"security check|checking your browser\W*|human verification|you have been blocked)\s*$", re.I)
+BLOCKED_TEXT = re.compile(
+    r"(you don't have permission to access|enable javascript and cookies to continue|verify you are (a )?human|"
+    r"checking (if the site connection is secure|your browser)|unusual traffic from your computer|"
+    r"access to this page has been denied|request unsuccessful\. incapsula|sorry, you have been blocked)", re.I)
+
+
+def is_unreadable(article: Article) -> bool:
+    """A block page or a script-only shell instead of the page: what was read is not the page at all."""
+    if BLOCKED_TITLE.match(article.title or ""):
+        return True
+    return len(article.text) < 1500 and bool(BLOCKED_TEXT.search(article.text))
+
+
 def text_hash(article: Article) -> str:
     return hashlib.sha256(article.text.encode()).hexdigest()
 
@@ -830,6 +847,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 seen_here.add(digest)
                 fresh.append(candidate)
         todo = [a for a in fresh if canonical(a.url) not in visited and canonical(a.url) not in stance_checked
+                and not is_unreadable(a)
                 and assess_relevance(request.claim, a)[0] and not is_index_page(a, request.claim)
                 and not (period and a.published_at and a.published_at.date() < period.start - timedelta(days=1))]
         if not todo:
@@ -1151,6 +1169,11 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             event("deduplicate", f"{url}: same text as {twin}", WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
             continue
         read_texts.add(digest)
+        if is_unreadable(article):
+            leave_out(article, "unreadable",
+                      "The page could not be read: the site blocked automated access or needs a browser.",
+                      "Excluded unreadable page")
+            continue
         relevant, relevance_score, matched_terms = assess_relevance(request.claim, article)
         if request.mode == "live" and relevant and is_index_page(article, request.claim):
             leave_out(article, "not_an_article",

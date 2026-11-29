@@ -10,6 +10,7 @@ configured live classifier with ``--live``.
     python -m claimgraph.evaluate --check-snapshot FILE # list reports whose analysis changed since then
     python -m claimgraph.evaluate --claim-checks        # claim check vs people's corrections, as the runs decided
     python -m claimgraph.evaluate --claim-checks --live # the same pages re-checked by the current claim check
+    python -m claimgraph.evaluate --live-check          # run evaluation/live_checks.json live (paid calls)
 """
 import argparse
 import hashlib
@@ -26,6 +27,9 @@ from .models import Article, InvestigationRequest, Relation, Source
 from .providers import LiveProvider, ProviderError
 
 LABELS = [r.value for r in Relation]
+LIVE_CHECKS = Path(__file__).parents[1] / "evaluation/live_checks.json"
+# The form's default budgets, so a check runs the way a person's run does.
+LIVE_BUDGET = {"max_sources": 8, "max_searches": 4, "max_extractions": 3, "max_steps": 8, "max_seconds": 150}
 
 
 def score(rows):
@@ -241,6 +245,52 @@ def claim_check_scores(store, provider=None) -> dict:
     }
 
 
+def expectation_problems(report, expect: dict, seconds: float) -> list[str]:
+    """What a live run got wrong against one check's expectations; empty when it passed."""
+    problems = []
+    kept = [source for source in report.sources if source.claim_stance not in ("related", "unrelated")]
+    answer = report.answer.status.value
+    if expect.get("answer") and answer != expect["answer"]:
+        problems.append(f"answer was {answer}, expected {expect['answer']}")
+    if "min_sources" in expect and len(kept) < expect["min_sources"]:
+        problems.append(f"kept {len(kept)} source(s), expected at least {expect['min_sources']}")
+    if "max_sources" in expect and len(kept) > expect["max_sources"]:
+        problems.append(f"kept {len(kept)} source(s), expected at most {expect['max_sources']}")
+    for fragment in expect.get("no_url", []):
+        hits = [str(source.url) for source in kept if fragment in str(source.url)]
+        if hits:
+            problems.append(f"kept a page it must not ({fragment}): {hits[0]}")
+    limit = expect.get("max_seconds", LIVE_BUDGET["max_seconds"] + 60)
+    if seconds > limit:
+        problems.append(f"took {seconds:.0f} s, more than {limit} s")
+    return problems
+
+
+def live_check(path: Path, provider_factory=None) -> dict:
+    """Run each check's claim live and compare the result with what it expects. Makes paid provider calls."""
+    import time
+
+    from .engine import investigate
+    results = []
+    for check in json.loads(path.read_text(encoding="utf-8")):
+        started = time.monotonic()
+        try:
+            report = investigate(InvestigationRequest(claim=check["claim"], mode="live", **LIVE_BUDGET),
+                                 (provider_factory or LiveProvider)())
+        except ProviderError as error:
+            results.append({"claim": check["claim"], "passed": False, "problems": [f"provider error: {error}"]})
+            continue
+        seconds = time.monotonic() - started
+        problems = expectation_problems(report, check.get("expect", {}), seconds)
+        results.append({
+            "claim": check["claim"], "passed": not problems, "problems": problems,
+            "answer": report.answer.status.value,
+            "kept": [source.title[:90] for source in report.sources if source.claim_stance not in ("related", "unrelated")],
+            "left_out": len(report.discarded_sources), "seconds": round(seconds), "usage": report.usage,
+        })
+    return {"checks": len(results), "passed": sum(result["passed"] for result in results), "results": results}
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv(override=False)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -250,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", action="store_true", help="Summarise saved runs in the database")
     parser.add_argument("--snapshot", type=Path, help="Write key analysis facts of saved reports to this file")
     parser.add_argument("--check-snapshot", type=Path, help="Compare saved reports with an earlier snapshot")
+    parser.add_argument("--live-check", nargs="?", const=LIVE_CHECKS, type=Path,
+                        help="Run the live checks (default evaluation/live_checks.json); paid provider calls")
     parser.add_argument("--claim-checks", action="store_true",
                         help="Score the claim check against people's corrections (add --live to re-check the pages)")
     parser.add_argument("--db", default=os.environ.get("CLAIMGRAPH_DB", "data/claimgraph.sqlite3"))
@@ -259,6 +311,14 @@ def main(argv: list[str] | None = None) -> int:
         rows = [json.loads(line) for line in args.labels.read_text(encoding="utf-8").splitlines() if line.strip()]
         print(json.dumps(evaluate_labels(rows), indent=2))
         return 0
+    if args.live_check:
+        try:
+            summary = live_check(args.live_check)
+        except ProviderError as error:
+            print(f"Live checks need live configuration: {error}")
+            return 1
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return 0 if summary["passed"] == summary["checks"] else 1
     if args.claim_checks:
         from .storage import Store
         provider = None

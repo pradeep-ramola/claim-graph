@@ -23,6 +23,7 @@ const leftOutGroups: Array<[NonNullable<DiscardedSource["category"]> | "other", 
   ["different_story", "Another story on the same topic"],
   ["off_topic", "Not about the claim"],
   ["not_an_article", "Profile, stats or listing pages"],
+  ["unreadable", "Could not be read (blocked or needs a browser)"],
   ["other", "Other results"],
 ];
 

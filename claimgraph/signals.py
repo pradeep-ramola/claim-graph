@@ -527,10 +527,17 @@ def stance_parts(result) -> tuple[str | None, str | None, str | None]:
     return stance, quote, position
 
 
-def reread_position(provider, claim: str, title: str, quote: str, period: str | None = None) -> str | None:
+def reread_position(provider, claim: str, title: str, quote: str, period: str | None = None,
+                    published_at=None) -> str | None:
     """One quoted sentence judged on its own; None when the check fails or gives no position."""
+    import inspect
     try:
-        position = provider.sentence_position(claim, title, quote, period)
+        dated = "published_at" in inspect.signature(provider.sentence_position).parameters
+    except (TypeError, ValueError):
+        dated = False
+    try:
+        position = (provider.sentence_position(claim, title, quote, period, published_at=published_at) if dated
+                    else provider.sentence_position(claim, title, quote, period))
     except Exception:  # a failed check keeps the claim check's reading
         return None
     if position == "disputes" and _sentence_words(quote) < 6:
@@ -543,19 +550,37 @@ def needs_reread(position: str | None, quote: str | None) -> bool:
     return position in ("supports", "disputes") and bool(quote) and not OUTCOME_CUE.search(quote)
 
 
-def outcome_sentence(claim: str, text: str, anchors_needed: int) -> str | None:
-    """The page's sentence that states an outcome naming the most claim terms, if one names enough."""
+# Words that name the kind of event, its date or its outcome rather than who took part. A result line for
+# another match ("Match tied (Sri Lanka A won the Super Over)") shares these with a claim, not its names.
+GENERIC_CLAIM_TERMS = frozenset(
+    "match matches game games cricket football soccer tennis final finals semi semifinal quarterfinal round series "
+    "tournament season team side jan feb mar apr may jun jul aug sep sept oct nov dec january february march april "
+    "june july august september october november december".split())
+
+
+def outcome_sentence(claim: str, text: str, anchors_needed: int, distinct_needed: int | None = None) -> str | None:
+    """The page's sentence that states an outcome naming the most claim terms, if one names enough.
+
+    With ``distinct_needed``, a sentence also qualifies by naming that many distinctive claim terms
+    (names rather than dates, event words or outcome words), such as both teams of a match.
+    """
     from .engine import claim_terms, text_terms
     from .statements import sentences
-    anchors = {_stem(term) for term in claim_terms(claim)}
-    best, best_count = None, 0
+    terms = claim_terms(claim)
+    anchors = {_stem(term) for term in terms}
+    distinctive = {_stem(term) for term in terms if not term.isdigit() and term not in GENERIC_CLAIM_TERMS
+                   and not OUTCOME_CUE.fullmatch(term)}
+    best, best_score = None, (0, 0)
     for _, sentence in sentences(text[:50000]):
         quote = sentence.strip()
         if len(quote) > 400 or not OUTCOME_CUE.search(quote):
             continue
-        count = len(anchors & {_stem(term) for term in text_terms(quote)})
-        if count >= min(anchors_needed, len(anchors)) and count > best_count:
-            best, best_count = quote, count
+        stems = {_stem(term) for term in text_terms(quote)}
+        count, names = len(anchors & stems), len(distinctive & stems)
+        enough = count >= min(anchors_needed, len(anchors)) or (
+            distinct_needed is not None and names >= min(distinct_needed, len(distinctive) or distinct_needed))
+        if enough and (names, count) > best_score:
+            best, best_score = quote, (names, count)
     return best
 
 
@@ -575,9 +600,10 @@ def check_claim(provider, claim: str, article, period: str | None = None) -> tup
     sentence that states no outcome is read again on its own. For a claim about an outcome
     ("lost", "won", "beat"), a page that never states an outcome naming the claim's terms is
     about the topic, not the claim (a preview, a live score); and a page read as off the claim
-    that does state such an outcome gets a second look, kept only when that sentence, read on
-    its own, reports or disputes the claim and a second reading of the page agrees. Runs, the
-    migration and the evaluation all judge pages here, so what is measured is what runs do.
+    whose outcome sentence names the claim's participants gets a second look, kept when that
+    sentence, read on its own with the page's title and date, reports or disputes the claimed
+    event. Runs, the migration and the evaluation all judge pages here, so what is measured is
+    what runs do.
     """
     options = {"period": period} if period and _accepts_period(provider) else {}
     stance, quote, position = stance_parts(provider.claim_stance(claim, article, **options))
@@ -585,21 +611,20 @@ def check_claim(provider, claim: str, article, period: str | None = None) -> tup
     position = position if stance == "addresses" else None
     rereads = hasattr(provider, "sentence_position")
     if rereads and needs_reread(position, quote):
-        position = reread_position(provider, claim, article.title, quote, period) or position
+        position = reread_position(provider, claim, article.title, quote, period, article.published_at) or position
     if not OUTCOME_CUE.search(claim):
         return stance, quote, position
     if stance == "addresses" and position in (None, "neutral") and not outcome_sentence(claim, article.text, 2):
         return "related", None, None
     if stance in ("related", "unrelated") and rereads:
-        # Three claim terms, not two: score pages carry result lines for other matches ("Match tied (Sri Lanka A
-        # won the Super Over)") that share two terms with a claim and read like support on their own.
-        candidate = outcome_sentence(claim, article.text, 3)
-        read = reread_position(provider, claim, article.title, candidate, period) if candidate else None
+        # The sentence must name two of the claim's distinctive terms (both teams of a match) or three terms in
+        # all: a result line for another match ("Match tied (Sri Lanka A won the Super Over)") names fewer. It is
+        # then read on its own with the page's title and date, which tell an earlier round or another match apart.
+        candidate = outcome_sentence(claim, article.text, 3, distinct_needed=2)
+        read = (reread_position(provider, claim, article.title, candidate, period, article.published_at)
+                if candidate else None)
         if read in ("supports", "disputes"):
-            second = stance_parts(provider.claim_stance(
-                claim, article.model_copy(update={"text": f"{candidate}\n\n{article.text}"}), **options))
-            if second[0] == "addresses":
-                return "addresses", candidate, read
+            return "addresses", candidate, read
     return stance, quote, position
 
 
@@ -609,6 +634,7 @@ def verify_positions(claim: str, sources: list[Source], provider=None,
 
     A conflict changes the answer, so each side must rest on a sentence that really states it.
     (A reading drawn from a sentence that states no outcome is already read again in check_claim.)
+    The page's date is not kept on a source's quote, so the re-read here judges by title.
     Returns the ids of the sources read again and of those whose position changed.
     """
     from concurrent.futures import ThreadPoolExecutor
@@ -811,6 +837,7 @@ LEFT_OUT_WORDS = {
     "different_story": ("covered the topic but another story", "covered the topic but another story"),
     "off_topic": ("was not about the claim", "were not about the claim"),
     "not_an_article": ("was a listing, profile or stats page", "were listing, profile or stats pages"),
+    "unreadable": ("could not be read", "could not be read"),
 }
 
 

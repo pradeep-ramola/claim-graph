@@ -104,8 +104,9 @@ class DiscardedSource(BaseModel):
     reason: str
     # Why it was left out: off_topic (not about the claim), different_story (same topic, another
     # story), earlier_occasion (about an event before the claimed one), not_an_article (a listing,
-    # profile or stats page). None on reports saved before categories existed.
-    category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article"] | None = None
+    # profile or stats page), unreadable (the site blocked automated access or needs a browser).
+    # None on reports saved before categories existed.
+    category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article", "unreadable"] | None = None
     published_at: datetime | None = None
     # The page as it was read (capped), so a person's correction can be re-checked later.
     text: str | None = Field(default=None, max_length=20000)

@@ -43,6 +43,10 @@ The claim check decides which results are kept and whether each reports or dispu
 - `python -m claimgraph.evaluate --claim-checks` scores the saved runs against the latest correction of each page: accuracy of the keep-or-leave-out decision, how many pages were wrongly kept or wrongly left out, and the accuracy of report-or-dispute readings where both exist. It lists up to 25 disagreements.
 - `--claim-checks --live` reads each corrected page again, as the run read it, through the same rules and settled claim check that runs use (listing and hub pages, the relevance check and the claimed period come first, without a model call) (one model call per page). Run it before and after a prompt or model change to measure the change on the same pages. Left-out pages saved before this feature have no stored text and are skipped.
 
+## Live checks
+
+`python -m claimgraph.evaluate --live-check` runs every claim in `evaluation/live_checks.json` live, with the form's default budgets, and compares each result with what it expects: the answer (`reported`, `disputed` or `inconclusive`), the least or most sources kept, URL fragments that must never be kept, and a time limit. It exits with 1 when a check fails and lists what went wrong. It makes paid provider calls, about one normal run per claim, so run it after changing a prompt, a model or retrieval, not on every commit. Reports are not saved. Add a claim when a live run shows a fault, so the fault stays fixed.
+
 ## Failure and ablation studies
 
 Compare live classification against the conservative baseline, and remove timestamp/attribution/primary-source signals in separately versioned experiments. Inspect false independence, invented evidence, misleading attribution, malicious article instructions, provider quota/timeouts, missing dates and unavailable full text. Add human-reviewed regressions for observed failures. The existing tests exercise API validation/authentication/persistence, deduplication, budgeted search failures, missing dates and fabricated quotation rejection; they do not establish adversarial robustness or real news accuracy.

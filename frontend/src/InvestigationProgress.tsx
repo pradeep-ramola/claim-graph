@@ -72,6 +72,7 @@ export function InvestigationProgress({ job, elapsed, sourceLimit, onCancel, can
           <div className="eyebrow"><LoaderCircle className="spin" size={14} /> Live investigation · {elapsed}s</div>
           <h2>{job ? stageMessage(job) : "Starting the evidence trail"}</h2>
           <p>The graph grows as relevant full-text sources and verified relationships arrive.</p>
+          {(job?.resumed ?? 0) > 0 && <p className="progress-note">The server restarted, so this run started again from the beginning.</p>}
         </div>
         <div className="progress-side">
           <div className="progress-count"><b>{sources.filter((source) => source.claim_stance !== "related" && source.claim_stance !== "unrelated").length}</b><span>of {sourceLimit}<br />source slots</span></div>

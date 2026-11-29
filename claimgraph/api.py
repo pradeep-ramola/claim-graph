@@ -59,7 +59,12 @@ class JobRegistry:
         except Exception:  # progress must never fail because the database is busy
             logger.warning("Could not save job progress", extra={"fields": {"job": identifier}})
 
-    def create(self, identifier: str, claim: str):
+    @staticmethod
+    def public(job: dict) -> dict:
+        """A job as clients see it: everything but the stored request."""
+        return {key: value for key, value in deepcopy(job).items() if key != "request"}
+
+    def create(self, identifier: str, claim: str, request: dict | None = None):
         with self.lock:
             if len(self.jobs) >= self.capacity:
                 finished = [key for key, value in self.jobs.items() if value["status"] in TERMINAL]
@@ -78,9 +83,20 @@ class JobRegistry:
                 "report_id": None,
                 "error": None,
                 "cancel_requested": False,
+                # Kept so the job can start again if the server restarts before it finishes.
+                "request": request,
+                "resumed": 0,
             }
             self._save(identifier, force=True)
-            return deepcopy(self.jobs[identifier])
+            return self.public(self.jobs[identifier])
+
+    def resume(self, job: dict):
+        """Take back a job the server was running when it stopped; it starts again from the beginning."""
+        with self.lock:
+            self.jobs[job["id"]] = {**job, "status": "queued", "updated_at": self._now(), "events": [],
+                                    "sources": [], "edges": [], "error": None, "cancel_requested": False,
+                                    "resumed": int(job.get("resumed") or 0) + 1}
+            self._save(job["id"], force=True)
 
     def running(self, identifier: str):
         with self.lock:
@@ -139,7 +155,7 @@ class JobRegistry:
                 job["cancel_requested"] = True
                 job["updated_at"] = self._now()
                 self._save(identifier, force=True)
-            return deepcopy(job)
+            return self.public(job)
 
     def cancel_requested(self, identifier: str) -> bool:
         with self.lock:
@@ -150,10 +166,12 @@ class JobRegistry:
         with self.lock:
             job = self.jobs.get(identifier)
             if job is not None:
-                return deepcopy(job)
+                return self.public(job)
         if self.store is None:
             return None
         job = self.store.get_job(identifier)
+        if job:
+            job.pop("request", None)
         if job and job.get("report_id") and job.get("status") == "complete":
             report = self.store.get(job["report_id"])
             job["report"] = report.model_dump(mode="json") if report else None
@@ -164,12 +182,23 @@ class JobRegistry:
 async def lifespan(app: FastAPI):
     configure_logging()
     app.state.store = Store(os.environ.get("CLAIMGRAPH_DB", "data/claimgraph.sqlite3"))
-    interrupted = app.state.store.interrupt_jobs()
+    resumable = []
+    for job in app.state.store.resumable_jobs():
+        try:
+            resumable.append((job, InvestigationRequest.model_validate(job["request"])))
+        except ValueError:
+            continue  # saved by an older version that no longer validates; marked failed below
+    interrupted = app.state.store.interrupt_jobs(keep={job["id"] for job, _ in resumable})
     if interrupted:
         logger.warning("Marked investigations interrupted by a restart as failed",
                        extra={"fields": {"jobs": interrupted}})
     app.state.jobs = JobRegistry(app.state.store)
     app.state.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="claimgraph-job")
+    for job, payload in resumable:
+        app.state.jobs.resume(job)
+        app.state.executor.submit(execute_job, app, job["id"], payload)
+    if resumable:
+        logger.warning("Started investigations again after a restart", extra={"fields": {"jobs": len(resumable)}})
     try:
         yield
     finally:
@@ -296,7 +325,7 @@ def execute_job(app: FastAPI, identifier: str, payload: InvestigationRequest):
 @app.post("/v1/investigation-jobs", status_code=202, dependencies=[Depends(authorize)])
 def create_job(payload: InvestigationRequest, request: Request):
     identifier = str(uuid4())
-    snapshot = request.app.state.jobs.create(identifier, payload.claim)
+    snapshot = request.app.state.jobs.create(identifier, payload.claim, payload.model_dump(mode="json"))
     request.app.state.executor.submit(execute_job, request.app, identifier, payload)
     return snapshot
 
