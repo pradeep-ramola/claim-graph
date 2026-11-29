@@ -16,10 +16,10 @@ from .models import (
     BriefPoint, ClaimDifference, ClaimStatement, Connection, ConnectionKind, DiscardedSource, Edge, EvidenceTrail,
     Evidence, Relation, ReportBrief, Source, SourceKind, Upstream,
 )
-from .passages import OUTCOME_CUE
+from .passages import OUTCOME_CUE, line_at, menu_line
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
-ANALYSIS_VERSION = 5
+ANALYSIS_VERSION = 6
 
 # Display name, then aliases. Short upper-case aliases are matched case-sensitively.
 OUTLETS: dict[str, tuple[str, set[str]]] = {
@@ -571,10 +571,12 @@ def outcome_sentence(claim: str, text: str, anchors_needed: int, distinct_needed
     distinctive = {_stem(term) for term in terms if not term.isdigit() and term not in GENERIC_CLAIM_TERMS
                    and not OUTCOME_CUE.fullmatch(term)}
     best, best_score = None, (0, 0)
-    for _, sentence in sentences(text[:50000]):
+    text = text[:50000]
+    for start, sentence in sentences(text):
         quote = sentence.strip()
-        if len(quote) > 400 or not OUTCOME_CUE.search(quote) or quote.rstrip('"”').endswith("…"):
-            continue  # a title echo cut off mid-sentence ("…to Sri Lanka A in t…") is never the sentence to read
+        if (len(quote) > 400 or not OUTCOME_CUE.search(quote) or quote.rstrip('"”').endswith("…")
+                or menu_line(line_at(text, start))):
+            continue  # a title echo cut off mid-sentence ("…to Sri Lanka A in t…") or a contents entry never is
         stems = {_stem(term) for term in text_terms(quote)}
         count, names = len(anchors & stems), len(distinctive & stems)
         enough = count >= min(anchors_needed, len(anchors)) or (

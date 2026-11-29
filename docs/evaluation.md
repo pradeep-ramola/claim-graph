@@ -45,7 +45,7 @@ The claim check decides which results are kept and whether each reports or dispu
 
 ## Live checks
 
-`python -m claimgraph.evaluate --live-check` runs every claim in `evaluation/live_checks.json` live, with the form's default budgets, and compares each result with what it expects: the answer (`reported`, `disputed` or `inconclusive`), the least or most sources kept, URL fragments that must never be kept, and a time limit. It exits with 1 when a check fails and lists what went wrong. It makes paid provider calls, about one normal run per claim, so run it after changing a prompt, a model or retrieval, not on every commit. Reports are not saved. Add a claim when a live run shows a fault, so the fault stays fixed.
+`python -m claimgraph.evaluate --live-check` runs every claim in `evaluation/live_checks.json` live, with the form's default budgets, and compares each result with what it expects: the answer (`answer`, or `answer_in` for several acceptable ones), the least or most sources kept, the most sources that report the claim (`max_reporting`), URL fragments that must never be kept, and a time limit. A made-up claim expects `inconclusive` or `disputed` and no source reporting it, since a page that denies a false claim disputes it correctly. The ten checks cover sport, politics, business and health claims. Each result lists every kept page with its reading and quote, so a failed check shows which sentence to look at. It exits with 1 when a check fails and lists what went wrong. It makes paid provider calls, about one normal run per claim, so run it after changing a prompt, a model or retrieval, not on every commit. Reports are not saved. Add a claim when a live run shows a fault, so the fault stays fixed.
 
 ## Failure and ablation studies
 

@@ -20,6 +20,37 @@ OUTCOME_CUE = re.compile(
     r"sentenced|resigned|collapsed)\b", re.I)
 LINK_OR_IMAGE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 MAX_SENTENCE = 1200
+# A markdown link or image with its text. The text may hold an image and the address one level of
+# brackets ("Georgia_(U.S._state)") and a title ("Joe Biden").
+MARKDOWN_LINK = re.compile(r'!?\[((?:[^\[\]]|\[[^\]]*\])*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)')
+WORD = re.compile(r"[A-Za-z]{2,}")
+
+
+def menu_line(line: str) -> bool:
+    """A line made of links with next to no words of its own: a menu, a contents list, share buttons, a nav box."""
+    texts = MARKDOWN_LINK.findall(line)
+    if not texts:
+        return False
+    own = len(WORD.findall(MARKDOWN_LINK.sub(" ", line)))
+    linked = sum(len(WORD.findall(text)) for text in texts)
+    return own < 3 or (len(texts) >= 5 and own * 4 < linked)
+
+
+def line_at(text: str, start: int) -> str:
+    """The whole line a sentence starting at ``start`` sits on; a sentence split inside link text is judged by it."""
+    end = text.find("\n", start)
+    return text[text.rfind("\n", 0, start) + 1:end if end >= 0 else len(text)]
+
+
+def readable(text: str, limit: int) -> str:
+    """A page cut to ``limit`` characters. A longer page loses its menu lines first, so its prose survives the cut.
+
+    Wikipedia's 2024 election page put 59,000 characters of menus, contents and nav boxes before its first
+    sentence about the result, so the cut page never said who won. A page within the limit is left as it is.
+    """
+    if len(text) <= limit:
+        return text
+    return "\n".join(line for line in text.splitlines() if not menu_line(line))[:limit]
 
 
 def _claim_terms(value: str) -> set[str]:
@@ -47,11 +78,12 @@ def numbered(claim: str, article: Article, prefix: str, limit: int = 24, lede: i
     anchors = {_stem(t) for t in _claim_terms(claim)}
     candidates = []
     prose_seen = 0
-    for position, (_, sentence) in enumerate(sentences(article.text[:50000])):
+    text = article.text[:50000]
+    for position, (start, sentence) in enumerate(sentences(text)):
         quote = sentence.strip()
         words = len(re.findall(r"[A-Za-z]{2,}", LINK_OR_IMAGE.sub(r"\1", quote)))
-        if len(quote) < 12 or len(quote) > MAX_SENTENCE or words < 4:
-            continue
+        if len(quote) < 12 or len(quote) > MAX_SENTENCE or words < 4 or menu_line(line_at(text, start)):
+            continue  # a contents entry ("[11.2 Trump's victory](...)") names claim terms but states nothing
         prose = words >= 8 and not quote.startswith("![")
         opening = False
         if prose:

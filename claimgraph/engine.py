@@ -21,7 +21,7 @@ from .signals import (
     detect_connections, earliest_on_claim, infer_published_at, registrable_label, settle_stance, shared_passage,
     check_claim, stance_parts, verify_positions,
 )
-from .statements import build_statements, compare_statements, extract_statement
+from .statements import _stem, build_statements, compare_statements, extract_statement
 from .workflow import WorkflowState
 
 
@@ -200,10 +200,28 @@ def is_hub_title(title: str) -> bool:
     return len({term.lower() for term in HUB_TERMS.findall(title)}) >= 3
 
 
+def filed_as_article(article: Article, claim: str) -> bool:
+    """An article a site files under a topic or statistics path: its title or address reads as a headline
+    naming most of the claim's terms, as databoks' "/statistics/…/the-federal-reserve-cut-its-benchmark-
+    interest-rate-…-september-2024" and Britannica's "/topic/Twitter", titled "X (formerly Twitter) … Elon
+    Musk", do. A player, team or career-stats page names a name or two, never most of a claim."""
+    parts = urlsplit(str(article.url))
+    found = INDEX_PATH.search(parts.path)
+    rest = parts.path[found.end():].strip("/") if found else ""
+    terms = {_stem(term) for term in claim_terms(claim)}
+    if not rest or ASSET_PATH.search(parts.path) or len(terms) < 3:
+        return False
+    named = max(len(terms & {_stem(term) for term in text_terms(value)})
+                for value in (article.title, re.sub(r"[-_/.]+", " ", rest)))
+    return named >= 3 and named * 5 >= len(terms) * 3
+
+
 def is_index_page(article: Article, claim: str) -> bool:
     """Listing pages, hubs and section fronts list many stories; they are not an account of the claim."""
-    if is_listing_url(article.url) or is_hub_title(article.title):
+    if is_hub_title(article.title):
         return True
+    if is_listing_url(article.url):
+        return not filed_as_article(article, claim)
     path = urlsplit(str(article.url)).path.rstrip("/")
     segments = [segment for segment in path.split("/") if segment]
     if len(segments) == 1 and not re.search(r"[\d-]", segments[0]) and len(segments[0]) <= 24:
@@ -277,6 +295,49 @@ def claim_period(request: InvestigationRequest) -> ClaimPeriod | None:
 
 def outside_period(day: date, period: ClaimPeriod, slack: int = 1) -> bool:
     return day < period.start - timedelta(days=slack) or day > period.end + timedelta(days=slack)
+
+
+def named_days(text: str) -> list[date]:
+    """Full dates a title or address names, such as "media briefing – 5 May 2023" or "...-5-may-2023"."""
+    found = [(int(m[3]), m[1], int(m[2])) for m in CLAIM_DATE.finditer(text)]
+    found += [(int(m[3]), m[2], int(m[1])) for m in DAY_MONTH_DATE.finditer(text)]
+    days = []
+    for year, month, day in found:
+        try:
+            days.append(date(year, MONTH_NUMBERS[month[:3].lower()], day))
+        except (KeyError, ValueError):
+            continue
+    return days
+
+
+def dated_outside(claim: str, article: Article, period: ClaimPeriod | None) -> tuple[str, str, str] | None:
+    """Why a page's dates put it outside the claimed period, as (category, reason, trace note), or None.
+
+    A page published before the period describes an earlier occasion. An undated page whose own
+    statement of the claim carries dates, none of them in the period, describes another occasion
+    (an earlier match, a past season), unless its title or address dates it inside the period:
+    the WHO's "media briefing – 5 May 2023" states the emergency's end in a sentence that also
+    names its start, 30 January 2020. Runs and the evaluation both rule on dates here.
+    """
+    if not period:
+        return None
+    if article.published_at:
+        published = article.published_at
+        if published.date() >= period.start - timedelta(days=1):
+            return None
+        return ("earlier_occasion", f"Published {published.day} {published:%B} {published.year}, before "
+                f"{period.label}, so it describes an earlier occasion.", f"Excluded, published before {period.label}")
+    address = re.sub(r"[-_/]+", " ", urlsplit(str(article.url)).path)
+    if any(not outside_period(day, period, slack=2) for day in named_days(f"{article.title} {address}")):
+        return None
+    stated = extract_statement(claim, Source(**article.model_dump(), id="candidate", content_hash=""))
+    days = [date.fromordinal(int(f.value)) for f in (stated.figures if stated else []) if f.unit == "date"]
+    if not days or not all(outside_period(day, period, slack=2) for day in days):
+        return None
+    first = days[0]
+    return ("earlier_occasion" if first < period.start else "different_story",
+            f"Its account of the claim is dated {first.day} {first:%B} {first.year}, outside {period.label}.",
+            f"Excluded, dated outside {period.label}")
 
 
 def event_time_hint(request: InvestigationRequest) -> tuple[date | None, bool]:
@@ -400,11 +461,13 @@ def _answer_from_positions(claim: str, sources: list[Source], positioned: list[S
             evidence=[quoted(best(disputing))],
         )
     if supporting:
+        # Only a source that disputes the claim makes the answer disputed. Two reports that contradict each other
+        # on a detail are noted but do not: a live-score page's sidebar result for another match ("India A won by
+        # 66 runs") once "contradicted" five reports of the semi-final and turned the answer to disputed.
         contradicted = any(edge.relation == Relation.contradiction for edge in edges)
         return ClaimAnswer(
-            status=AnswerStatus.disputed if contradicted else AnswerStatus.reported,
-            headline=(f"Retrieved reporting conflicts on this {subject}" if contradicted
-                      else f"Retrieved reporting states the {subject}"),
+            status=AnswerStatus.reported,
+            headline=f"Retrieved reporting states the {subject}",
             explanation=(f"{_counted(len(supporting), 'reports', 'report')} the {subject}; none disputes it."
                          + (" Two sources contradict each other on some detail; the map shows where."
                             if contradicted else "") + f"{also} {caveat}"),
@@ -832,7 +895,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
 
     def leave_out(article: Article, category: str, reason: str, detail: str):
         discarded_sources.append(DiscardedSource(url=article.url, title=article.title, reason=reason, category=category,
-                                                 published_at=article.published_at, text=article.text[:20000] or None))
+                                                 published_at=article.published_at, text=article.text[:50000] or None))
         event("discard_irrelevant", f"{detail}: {article.title[:150]}", WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
     reads_claims = request.mode == "live" and provider is not None and hasattr(provider, "claim_stance")
 
@@ -1232,24 +1295,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                       "The title, domain, and article lead did not contain enough claim-specific terms.",
                       "Excluded off-topic result")
             continue
-        if period and article.published_at and article.published_at.date() < period.start - timedelta(days=1):
-            published = article.published_at
-            leave_out(article, "earlier_occasion",
-                      f"Published {published.day} {published:%B} {published.year}, before {period.label}, "
-                      "so it describes an earlier occasion.",
-                      f"Excluded, published before {period.label}")
+        if ruled := dated_outside(request.claim, article, period):
+            leave_out(article, *ruled)
             continue
-        if period and not article.published_at:
-            # An undated page whose own statement of the claim carries dates, none of them in
-            # the claimed period, describes another occasion (an earlier match, a past season).
-            stated = extract_statement(request.claim, Source(**article.model_dump(), id="candidate", content_hash=""))
-            days = [date.fromordinal(int(f.value)) for f in (stated.figures if stated else []) if f.unit == "date"]
-            if days and all(outside_period(day, period, slack=2) for day in days):
-                first = days[0]
-                leave_out(article, "earlier_occasion" if first < period.start else "different_story",
-                          f"Its account of the claim is dated {first.day} {first:%B} {first.year}, outside {period.label}.",
-                          f"Excluded, dated outside {period.label}")
-                continue
         stance = quote = position = None
         if url in stance_checked:
             stance, quote, position = stance_parts(stance_checked[url])

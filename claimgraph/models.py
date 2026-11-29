@@ -109,7 +109,7 @@ class DiscardedSource(BaseModel):
     category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article", "unreadable"] | None = None
     published_at: datetime | None = None
     # The page as it was read (capped), so a person's correction can be re-checked later.
-    text: str | None = Field(default=None, max_length=20000)
+    text: str | None = Field(default=None, max_length=50000)
 
 
 class Finding(BaseModel):
@@ -312,6 +312,17 @@ class AgentAction(BaseModel):
         for key in ("query", "before"):
             if isinstance(data.get(key), str) and not data[key].strip():
                 data[key] = None
+        phrasings = data.get("queries")
+        if data.get("action") == "search" and not data.get("query") and isinstance(phrasings, list) and phrasings:
+            # Planners sometimes put every phrasing in queries and leave query out; the first one leads.
+            data["query"], data["queries"] = phrasings[0], phrasings[1:]
+        # An over-long reason or query is cut at a word, not rejected: rejecting it cost the run a step.
+        for key, limit in (("reason", 500), ("query", 400)):
+            if isinstance(data.get(key), str) and len(data[key]) > limit:
+                data[key] = data[key][:limit].rsplit(" ", 1)[0]
+        if isinstance(data.get("queries"), list):
+            data["queries"] = [item[:400].rsplit(" ", 1)[0] if isinstance(item, str) and len(item) > 400 else item
+                               for item in data["queries"]][:3]
         return data
 
     @model_validator(mode="after")

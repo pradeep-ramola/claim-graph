@@ -610,6 +610,17 @@ def test_planner_nulls_and_empty_strings_read_as_not_given():
         AgentAction.model_validate_json('{"action":"search","reason":"x","query":""}')
 
 
+def test_a_search_given_only_as_phrasings_or_written_too_long_still_runs():
+    # Seen live: every phrasing in queries and no query, which used to reject the planner's step.
+    action = AgentAction.model_validate_json(
+        '{"action":"search","reason":"Find the results.","queries":["official 2024 US presidential election results",'
+        '"CBS News 2024 presidential election results"],"link_ids":[],"before":null,"domains":[]}')
+    assert action.query == "official 2024 US presidential election results"
+    assert action.queries == ["CBS News 2024 presidential election results"]
+    wordy = AgentAction.model_validate({"action": "search", "reason": "word " * 150, "query": "India Sri Lanka " * 40})
+    assert len(wordy.reason) <= 500 and len(wordy.query) <= 400 and not wordy.query.endswith(" ")
+
+
 def test_the_planner_can_search_an_outlets_own_site():
     class SiteSearch(Unclear):
         def __init__(self):
@@ -1341,6 +1352,12 @@ def test_live_check_expectations_name_what_went_wrong():
     assert any(problem.startswith("kept 6 source(s), expected at most 1") for problem in problems)
     assert any(problem.startswith("kept a page it must not (wire)") for problem in problems)
     assert any(problem.startswith("took 400 s") for problem in problems)
+    # A made-up claim may be disputed or left inconclusive, but never reported.
+    reporting = sum(source.claim_position == "supports" for source in report.sources)
+    assert expectation_problems(report, {"answer_in": [answer, "inconclusive"], "max_reporting": reporting}, 30) == []
+    problems = expectation_problems(report, {"answer_in": ["inconclusive"], "max_reporting": -1}, 30)
+    assert problems[0] == f"answer was {answer}, expected one of inconclusive"
+    assert problems[1].endswith("reported the claim, expected at most -1")
     checks = json.loads(LIVE_CHECKS.read_text(encoding="utf-8"))
     assert len(checks) >= 5 and all(check["claim"] and check["expect"] for check in checks)
 
@@ -1420,3 +1437,120 @@ def test_a_cut_off_title_echo_is_never_the_second_look_sentence():
             "India A are ELIMINATED from the Rising Stars, losing comprehensively to Sri Lanka A in the semi final.\n")
     assert outcome_sentence("india lost to srilanka cricket match nov 2026", text, 3, distinct_needed=2).startswith(
         "India A are ELIMINATED from the Rising Stars")
+
+
+WHO_CLAIM = "The WHO declared COVID-19 no longer a global health emergency in May 2023."
+WHO_SPEECH = ("The Emergency Committee met for the 15th time. Since 30 January 2020, when the WHO declared COVID-19 a "
+              "global health emergency, millions died; yesterday the WHO declared COVID-19 no longer a global health "
+              "emergency.\n")
+
+
+def test_a_title_or_address_dated_inside_the_period_keeps_an_undated_page():
+    # Seen live: the WHO's own 5 May 2023 speech was left out as "dated 30 January 2020", the start date its
+    # sentence about the emergency's end also names.
+    from claimgraph.engine import claim_period, dated_outside
+    period = claim_period(InvestigationRequest(claim=WHO_CLAIM, mode="live"))
+    speech = Article(url="https://www.who.int/speeches/remarks", title="Opening remarks at the media briefing – 5 May 2023",
+                     text=WHO_SPEECH)
+    assert dated_outside(WHO_CLAIM, speech, period) is None
+    by_address = speech.model_copy(update={"url": "https://www.who.int/speeches/remarks---5-may-2023",
+                                           "title": "Opening remarks at the media briefing"})
+    assert dated_outside(WHO_CLAIM, by_address, period) is None
+    undated = speech.model_copy(update={"title": "Opening remarks at the media briefing"})
+    assert dated_outside(WHO_CLAIM, undated, period)[0] == "earlier_occasion"
+
+
+def test_the_evaluation_rules_on_dates_as_runs_do():
+    from claimgraph.engine import claim_period
+    from claimgraph.evaluate import _ruled_out
+    period = claim_period(InvestigationRequest(claim=WHO_CLAIM, mode="live"))
+    undated = Article(url="https://www.who.int/speeches/remarks", title="WHO declares COVID-19 emergency over",
+                      text=WHO_SPEECH)
+    assert _ruled_out(WHO_CLAIM, undated, period)
+    dated = undated.model_copy(update={"title": "WHO declares COVID-19 emergency over – 5 May 2023"})
+    assert not _ruled_out(WHO_CLAIM, dated, period)
+
+
+def test_a_long_page_loses_its_menus_before_it_is_cut():
+    # Seen live: Wikipedia's election page put 59,000 characters of menus before saying who won.
+    from claimgraph.passages import menu_line, readable
+    menus = "\n".join(f"*   [Section {n} heading](https://en.wikipedia.org/wiki/Page#Section_{n})" for n in range(2000))
+    prose = "Trump won the election over [Harris](https://en.wikipedia.org/wiki/Kamala_Harris), with 312 votes."
+    page = readable(menus + "\n" + prose, 50000)
+    assert prose in page and len(page) <= 50000
+    short = "*   [Log in](https://example.org/login)\n" + prose
+    assert readable(short, 50000) == short  # a page within the limit is left as it is
+    assert menu_line('| * [Timeline](https://e.org/T "T") * [Polls](https://e.org/P) * [Debates](https://e.org/D) '
+                     '* [Results](https://e.org/R) * [Georgia](https://e.org/Georgia_(U.S._state) "Georgia")')
+    assert not menu_line(prose)
+
+
+def test_contents_entries_are_never_evidence_or_the_second_look():
+    from claimgraph.passages import numbered
+    from claimgraph.signals import outcome_sentence
+    claim = "Kamala Harris won the 2024 US presidential election."
+    text = ("*   [11.2 Kamala Harris won? Trump's 2024 presidential election victory](https://e.org/wiki/2024#v)\n\n"
+            "Trump won the 2024 presidential election over Kamala Harris, with 312 electoral votes.\n")
+    page = Article(url="https://e.org/wiki/2024", title="2024 United States presidential election", text=text)
+    assert [quote for _, quote in numbered(claim, page, "S")] == [text.splitlines()[-1]]
+    assert outcome_sentence(claim, text, 3, distinct_needed=2) == text.splitlines()[-1]
+
+
+def test_left_out_pages_keep_as_much_text_as_kept_ones():
+    from claimgraph.models import DiscardedSource
+    item = DiscardedSource(url="https://e.org/a", title="A", reason="Off topic.", text="x" * 50000)
+    assert len(item.text) == 50000
+
+
+def test_an_article_filed_under_a_topic_or_statistics_path_is_still_read():
+    from claimgraph.engine import is_index_page
+
+    def page(url, title):
+        return Article(url=url, title=title, text="x")
+    fed = "The Federal Reserve cut interest rates in September 2024."
+    assert not is_index_page(page("https://databoks.katadata.co.id/en/monetary/statistics/66ebac8a00fed/the-federal-"
+                                  "reserve-cut-its-benchmark-interest-rate-by-50-basis-points-in-september-2024",
+                                  "Fed cut in September 2024"), fed)
+    assert not is_index_page(page("https://www.britannica.com/topic/Twitter",
+                                  "X (formerly Twitter) | Founding, History, Elon Musk, & SpaceX"),
+                             "Elon Musk renamed Twitter to X.")
+    india = "india lost to srilanka cricket match nov 2026"
+    assert is_index_page(page("https://www.espncricinfo.com/team/sri-lanka-a-3590",
+                              "Sri Lanka A Cricket Team | Fixtures, Results, Players"), india)
+    assert is_index_page(page("https://www.espncricinfo.com/cricketers/pathum-nissanka-1028655/player-profile",
+                              "Pathum Nissanka Profile - Sri Lanka cricket player"), india)
+    assert is_index_page(page("https://www.statista.com/statistics/1478478/uk-election-results-by-vote-share",
+                              "UK election results by vote share 2024| Statista"),
+                         "Rishi Sunak's Conservatives won the UK general election in July 2024.")
+
+
+def test_reports_that_conflict_on_a_detail_still_report_the_claim():
+    # Seen live: a live-score page's result for another match ("India A won by 66 runs") "contradicted" five
+    # reports of the semi-final, and the answer said disputed although every source reported the claim.
+    from claimgraph.engine import build_answer
+    from claimgraph.models import AnswerStatus
+
+    def report(identifier, sentence):
+        return Source(id=identifier, content_hash=identifier, url=f"https://news.example/{identifier}",
+                      title="India A vs Sri Lanka A", text=sentence, claim_stance="addresses",
+                      claim_position="supports", claim_quote=sentence, stance_basis="model")
+    sources = [report("s1", "Sri Lanka A beat India A by eight wickets in the semi-final."),
+               report("s2", "India A lost to Sri Lanka A in the semi-final.")]
+    detail = Edge(source="s1", target="s2", relation=Relation.contradiction, rationale="Different margins.")
+    answer = build_answer("India lost to Sri Lanka in November 2026.", sources, [detail], sensitive=False)
+    assert answer.status == AnswerStatus.reported
+    assert answer.headline == "Retrieved reporting states the claim"
+    assert "contradict each other on some detail" in answer.explanation
+
+
+def test_an_older_report_gets_its_answer_rebuilt_by_todays_rules():
+    from claimgraph.engine import build_answer
+    from claimgraph.migrate import refresh
+    from claimgraph.models import AnswerStatus, ClaimAnswer, Evidence
+    report = investigate(InvestigationRequest.model_validate(demo_payload()))
+    stale = report.model_copy(update={"analysis_version": 5, "answer": ClaimAnswer(
+        status=AnswerStatus.disputed, headline="Retrieved reporting conflicts on this claim", explanation="Old rule.",
+        evidence=[Evidence(source_id=report.sources[0].id, quote=report.sources[0].text[:40])])})
+    rebuilt = refresh(stale)
+    assert rebuilt.answer == build_answer(report.claim, report.sources, report.edges, report.finding.sensitive_claim)
+    assert rebuilt.answer.explanation != "Old rule."

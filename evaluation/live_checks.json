@@ -45,11 +45,49 @@
     }
   },
   {
-    "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
-    "why": "A made-up claim: nothing should report it.",
+    "claim": "Kamala Harris won the 2024 US presidential election.",
+    "why": "A false political claim naming the wrong winner: reports of Trump's win dispute it.",
     "expect": {
-      "answer": "inconclusive",
-      "max_sources": 0
+      "answer": "disputed",
+      "min_sources": 3
+    }
+  },
+  {
+    "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+    "why": "A true business claim with filings and press coverage to find.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3
+    }
+  },
+  {
+    "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+    "why": "A true health claim whose reports also name the emergency's start in January 2020: that date must not rule them out.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3
+    }
+  },
+  {
+    "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
+    "why": "A made-up claim: nothing should report it. It is false, so a page that denies it may dispute it, but none may report it.",
+    "expect": {
+      "answer_in": [
+        "inconclusive",
+        "disputed"
+      ],
+      "max_reporting": 0
+    }
+  },
+  {
+    "claim": "Google agreed to buy Spotify in March 2025.",
+    "why": "A made-up business claim about real companies: nothing should report it. It is false, so a page that denies it may dispute it, but none may report it.",
+    "expect": {
+      "answer_in": [
+        "inconclusive",
+        "disputed"
+      ],
+      "max_reporting": 0
     }
   }
 ]

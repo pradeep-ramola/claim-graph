@@ -186,12 +186,10 @@ def _reviewed_page(store, row: dict):
 
 def _ruled_out(claim: str, article: Article, period) -> bool:
     """The rules a run applies before the model reads a page: listings and hubs, relevance, and dates."""
-    from datetime import timedelta
-
-    from .engine import assess_relevance, is_index_page
+    from .engine import assess_relevance, dated_outside, is_index_page
     if is_index_page(article, claim) or not assess_relevance(claim, article)[0]:
         return True
-    return bool(period and article.published_at and article.published_at.date() < period.start - timedelta(days=1))
+    return dated_outside(claim, article, period) is not None
 
 
 def claim_check_scores(store, provider=None) -> dict:
@@ -267,6 +265,11 @@ def expectation_problems(report, expect: dict, seconds: float) -> list[str]:
     answer = report.answer.status.value
     if expect.get("answer") and answer != expect["answer"]:
         problems.append(f"answer was {answer}, expected {expect['answer']}")
+    if expect.get("answer_in") and answer not in expect["answer_in"]:
+        problems.append(f"answer was {answer}, expected one of {', '.join(expect['answer_in'])}")
+    reporting = [source for source in kept if source.claim_position == "supports"]
+    if "max_reporting" in expect and len(reporting) > expect["max_reporting"]:
+        problems.append(f"{len(reporting)} source(s) reported the claim, expected at most {expect['max_reporting']}")
     if "min_sources" in expect and len(kept) < expect["min_sources"]:
         problems.append(f"kept {len(kept)} source(s), expected at least {expect['min_sources']}")
     if "max_sources" in expect and len(kept) > expect["max_sources"]:
@@ -300,7 +303,10 @@ def live_check(path: Path, provider_factory=None) -> dict:
         results.append({
             "claim": check["claim"], "passed": not problems, "problems": problems,
             "answer": report.answer.status.value,
-            "kept": [source.title[:90] for source in report.sources if source.claim_stance not in ("related", "unrelated")],
+            # Each kept page with how it was read, so a failed check shows which page and sentence to look at.
+            "kept": [{"position": source.claim_position, "title": source.title[:90], "url": str(source.url),
+                      "quote": (source.claim_quote or "")[:200]}
+                     for source in report.sources if source.claim_stance not in ("related", "unrelated")],
             "left_out": len(report.discarded_sources), "seconds": round(seconds), "usage": report.usage,
         })
     return {"checks": len(results), "passed": sum(result["passed"] for result in results), "results": results}

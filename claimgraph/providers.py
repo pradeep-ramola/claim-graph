@@ -16,7 +16,7 @@ import httpx
 from .cache import ProviderCache
 from .models import AgentAction, Article, Edge, Relation, Source
 from .pagedates import archive_many, fetch_many
-from .passages import numbered, resolve_evidence, sentence_key
+from .passages import numbered, readable, resolve_evidence, sentence_key
 
 
 class ProviderError(RuntimeError):
@@ -221,7 +221,7 @@ class LiveProvider:
         if not raw:
             return None
         try:
-            text = raw[:50000]
+            text = readable(raw, 50000)
             links = list(dict.fromkeys(re.findall(r"\]\((https?://[^\s)]+)\)", text)))[:50]
             published = LiveProvider._published_at(item.get("published_date"))
             fallback_title = urlparse(item["url"]).netloc or "Extracted source"
