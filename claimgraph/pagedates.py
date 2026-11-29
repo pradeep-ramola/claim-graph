@@ -23,7 +23,8 @@ import json
 import os
 import re
 import socket
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -31,6 +32,10 @@ import httpx
 
 MAX_BYTES = 256 * 1024
 TIMEOUT = 5.0
+# httpx's timeout applies to each read, so a server that sends a page a byte at a time could hold a
+# lookup for as long as it likes. These limits bound one page and one batch of lookups in total.
+PAGE_SECONDS = 8.0
+BATCH_SECONDS = 15.0
 MAX_REDIRECTS = 2
 USER_AGENT = "Mozilla/5.0 (compatible; ClaimGraph/0.1; publication-date lookup)"
 
@@ -164,6 +169,7 @@ def parse_published_meta(html: str) -> datetime | None:
 
 def fetch_published_at(url: str) -> datetime | None:
     current = url
+    started = time.monotonic()
     for _ in range(MAX_REDIRECTS + 1):
         addresses = public_addresses(current)
         if not addresses:
@@ -185,8 +191,8 @@ def fetch_published_at(url: str) -> datetime | None:
                 body = bytearray()
                 for chunk in response.iter_bytes():
                     body.extend(chunk)
-                    if len(body) >= MAX_BYTES:
-                        break
+                    if len(body) >= MAX_BYTES or time.monotonic() - started > PAGE_SECONDS:
+                        break  # the head of a page carries its publish-date tags
             return parse_published_meta(body[:MAX_BYTES].decode("utf-8", errors="replace"))
         except (httpx.HTTPError, OSError, ValueError):
             return None
@@ -220,21 +226,28 @@ def first_archived(url: str) -> datetime | None:
     return value if value.year >= 1996 and value <= datetime.now(UTC) else None
 
 
+def within(seconds: float, function, items: list, workers: int) -> dict:
+    """Run function over items in parallel; return what finished in time and leave the rest behind."""
+    pool = ThreadPoolExecutor(max_workers=workers)
+    futures = {pool.submit(function, item): item for item in items}
+    done, _ = wait(futures, timeout=seconds)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return {futures[future]: future.result() for future in done if future.exception() is None}
+
+
 def archive_many(urls: list[str]) -> dict[str, datetime]:
-    """First-capture times for several pages; failures are simply absent from the result."""
+    """First-capture times for several pages; failures and slow lookups are simply absent from the result."""
     unique = list(dict.fromkeys(u for u in urls if urlsplit(u).scheme in ("http", "https")))[:8]
     if not unique or not archiving_enabled():
         return {}
-    with ThreadPoolExecutor(max_workers=min(4, len(unique))) as pool:
-        results = pool.map(first_archived, unique)
-    return {url: value for url, value in zip(unique, results, strict=False) if value}
+    results = within(BATCH_SECONDS, first_archived, unique, min(4, len(unique)))
+    return {url: value for url, value in results.items() if value}
 
 
 def fetch_many(urls: list[str]) -> dict[str, datetime]:
-    """Look up several pages in parallel; failures are simply absent from the result."""
+    """Look up several pages in parallel; failures and slow pages are simply absent from the result."""
     if not urls or not fetching_enabled():
         return {}
     unique = list(dict.fromkeys(urls))[:12]
-    with ThreadPoolExecutor(max_workers=min(6, len(unique))) as pool:
-        results = pool.map(fetch_published_at, unique)
-    return {url: value for url, value in zip(unique, results, strict=False) if value}
+    results = within(BATCH_SECONDS, fetch_published_at, unique, min(6, len(unique)))
+    return {url: value for url, value in results.items() if value}

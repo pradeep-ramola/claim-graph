@@ -16,6 +16,7 @@ from .models import (
     BriefPoint, ClaimDifference, ClaimStatement, Connection, ConnectionKind, DiscardedSource, Edge, EvidenceTrail,
     Evidence, Relation, ReportBrief, Source, SourceKind, Upstream,
 )
+from .passages import OUTCOME_CUE
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
 ANALYSIS_VERSION = 5
@@ -526,33 +527,104 @@ def stance_parts(result) -> tuple[str | None, str | None, str | None]:
     return stance, quote, position
 
 
-def verify_conflicts(claim: str, sources: list[Source], provider=None, period: str | None = None) -> list[str]:
-    """When some sources report the claim and others dispute it, judge each quoted sentence on its own.
+def reread_position(provider, claim: str, title: str, quote: str, period: str | None = None) -> str | None:
+    """One quoted sentence judged on its own; None when the check fails or gives no position."""
+    try:
+        position = provider.sentence_position(claim, title, quote, period)
+    except Exception:  # a failed check keeps the claim check's reading
+        return None
+    if position == "disputes" and _sentence_words(quote) < 6:
+        position = "neutral"
+    return position if position in CLAIM_POSITIONS else None
 
-    Returns the ids of sources whose position changed. Nothing is asked unless the sources disagree.
+
+def needs_reread(position: str | None, quote: str | None) -> bool:
+    """A reading that reports or disputes the claim from a sentence that states no outcome is read again."""
+    return position in ("supports", "disputes") and bool(quote) and not OUTCOME_CUE.search(quote)
+
+
+def outcome_sentence(claim: str, text: str, anchors_needed: int) -> str | None:
+    """The page's sentence that states an outcome naming the most claim terms, if one names enough."""
+    from .engine import claim_terms, text_terms
+    from .statements import sentences
+    anchors = {_stem(term) for term in claim_terms(claim)}
+    best, best_count = None, 0
+    for _, sentence in sentences(text[:50000]):
+        quote = sentence.strip()
+        if len(quote) > 400 or not OUTCOME_CUE.search(quote):
+            continue
+        count = len(anchors & {_stem(term) for term in text_terms(quote)})
+        if count >= min(anchors_needed, len(anchors)) and count > best_count:
+            best, best_count = quote, count
+    return best
+
+
+def _accepts_period(provider) -> bool:
+    import inspect
+    try:
+        return "period" in inspect.signature(provider.claim_stance).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def check_claim(provider, claim: str, article, period: str | None = None) -> tuple[str | None, str | None, str | None]:
+    """The claim check for one page, settled: (stance, quote, position).
+
+    The model reads the page, and its reading is settled where it is most often wrong. An
+    "addresses" answer needs a sentence really in the page. A report or dispute drawn from a
+    sentence that states no outcome is read again on its own. For a claim about an outcome
+    ("lost", "won", "beat"), a page that never states an outcome naming the claim's terms is
+    about the topic, not the claim (a preview, a live score); and a page read as off the claim
+    that does state such an outcome gets a second look, kept only when that sentence, read on
+    its own, reports or disputes the claim and a second reading of the page agrees. Runs, the
+    migration and the evaluation all judge pages here, so what is measured is what runs do.
+    """
+    options = {"period": period} if period and _accepts_period(provider) else {}
+    stance, quote, position = stance_parts(provider.claim_stance(claim, article, **options))
+    stance, quote = settle_stance(stance, quote, article.text)
+    position = position if stance == "addresses" else None
+    rereads = hasattr(provider, "sentence_position")
+    if rereads and needs_reread(position, quote):
+        position = reread_position(provider, claim, article.title, quote, period) or position
+    if not OUTCOME_CUE.search(claim):
+        return stance, quote, position
+    if stance == "addresses" and position in (None, "neutral") and not outcome_sentence(claim, article.text, 2):
+        return "related", None, None
+    if stance in ("related", "unrelated") and rereads:
+        # Three claim terms, not two: score pages carry result lines for other matches ("Match tied (Sri Lanka A
+        # won the Super Over)") that share two terms with a claim and read like support on their own.
+        candidate = outcome_sentence(claim, article.text, 3)
+        read = reread_position(provider, claim, article.title, candidate, period) if candidate else None
+        if read in ("supports", "disputes"):
+            second = stance_parts(provider.claim_stance(
+                claim, article.model_copy(update={"text": f"{candidate}\n\n{article.text}"}), **options))
+            if second[0] == "addresses":
+                return "addresses", candidate, read
+    return stance, quote, position
+
+
+def verify_positions(claim: str, sources: list[Source], provider=None,
+                     period: str | None = None) -> tuple[list[str], list[str]]:
+    """When some sources report the claim and others dispute it, read each quoted sentence again on its own.
+
+    A conflict changes the answer, so each side must rest on a sentence that really states it.
+    (A reading drawn from a sentence that states no outcome is already read again in check_claim.)
+    Returns the ids of the sources read again and of those whose position changed.
     """
     from concurrent.futures import ThreadPoolExecutor
-    positioned = [s for s in sources if s.claim_position in ("supports", "disputes") and s.claim_quote]
-    sides = {s.claim_position for s in positioned}
-    if provider is None or not hasattr(provider, "sentence_position") or sides != {"supports", "disputes"}:
-        return []
-
-    def check(source: Source):
-        try:
-            return source, provider.sentence_position(claim, source.title, source.claim_quote, period)
-        except Exception:  # a failed check keeps the claim check's reading
-            return source, None
-
-    with ThreadPoolExecutor(max_workers=min(4, len(positioned))) as pool:
-        results = list(pool.map(check, positioned))
+    todo = [s for s in sources if s.claim_position in ("supports", "disputes") and s.claim_quote]
+    if (provider is None or not hasattr(provider, "sentence_position")
+            or {s.claim_position for s in todo} != {"supports", "disputes"}):
+        return [], []
+    with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+        results = list(pool.map(
+            lambda source: (source, reread_position(provider, claim, source.title, source.claim_quote, period)), todo))
     changed = []
     for source, position in results:
-        if position == "disputes" and _sentence_words(source.claim_quote) < 6:
-            position = "neutral"
-        if position in CLAIM_POSITIONS and position != source.claim_position:
+        if position and position != source.claim_position:
             source.claim_position = position
             changed.append(source.id)
-    return changed
+    return [source.id for source in todo], changed
 
 
 def _sentence_words(text: str | None) -> int:
@@ -580,16 +652,9 @@ def assess_stances(claim: str, sources: list[Source], provider=None, skip_assess
             source.stance_basis, source.claim_position = "lexical", None
     if todo and provider is not None and hasattr(provider, "claim_stance") \
             and getattr(provider, "classification_available", True):
-        import inspect
-        try:
-            accepts_period = "period" in inspect.signature(provider.claim_stance).parameters
-        except (TypeError, ValueError):
-            accepts_period = False
-        options = {"period": period} if period and accepts_period else {}
-
         def check(source):
             try:
-                return source, provider.claim_stance(claim, source, **options)
+                return source, check_claim(provider, claim, source, period)
             except Exception:  # one failed check must not sink the report
                 return source, None
 
@@ -598,8 +663,7 @@ def assess_stances(claim: str, sources: list[Source], provider=None, skip_assess
         for source, result in results:
             if result is None:
                 continue
-            stance, quote, position = stance_parts(result)
-            stance, quote = settle_stance(stance, quote, source.text)
+            stance, quote, position = result
             source.claim_stance, source.claim_quote, source.stance_basis = stance, quote, "model"
             source.claim_position = position if stance == "addresses" else None
     counts = {"addresses": 0, "related": 0, "unrelated": 0}

@@ -13,12 +13,23 @@ from .statements import sentences
 ATTRIBUTION_CUE = re.compile(
     r"\b(according to|reported|reports|said|says|told|citing|cited|statement|announced|confirmed|"
     r"first reported|via|source|spokes(?:man|woman|person))\b", re.I)
+# Sentences that state how something turned out; a claim about an outcome is judged by them.
+OUTCOME_CUE = re.compile(
+    r"\b(won|wins|win|winning|beat|beats|beating|defeated|defeats|defeating|lost|loses|lose|losing|victory|"
+    r"triumph|crowned|champions?|clinch(?:ed|es)?|sealed|elected|acquired|acquires|ruled|convicted|acquitted|"
+    r"sentenced|resigned|collapsed)\b", re.I)
+LINK_OR_IMAGE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 MAX_SENTENCE = 1200
 
 
 def _claim_terms(value: str) -> set[str]:
     from .engine import claim_terms
     return claim_terms(value)
+
+
+def _text_terms(value: str) -> set[str]:
+    from .engine import text_terms
+    return text_terms(value)
 
 
 def _stem(term: str) -> str:
@@ -28,23 +39,33 @@ def _stem(term: str) -> str:
 def numbered(claim: str, article: Article, prefix: str, limit: int = 24, lede: int = 3) -> list[tuple[str, str]]:
     """Up to ``limit`` sentences most useful for judging the claim, in reading order.
 
-    Sentences that carry claim terms, attribution ("according to", "said"),
-    links or figures rank first; the opening sentences are always favoured
-    because they usually carry the dateline and the main claim.
+    Sentences that carry claim terms, an outcome ("won", "defeated"), attribution
+    ("according to", "said"), links or figures rank first; the opening sentences
+    are always favoured because they usually carry the dateline and the main claim.
+    Only prose counts as the opening, so a page's menus and topic links never do.
     """
     anchors = {_stem(t) for t in _claim_terms(claim)}
     candidates = []
+    prose_seen = 0
     for position, (_, sentence) in enumerate(sentences(article.text[:50000])):
         quote = sentence.strip()
-        if len(quote) < 12 or len(quote) > MAX_SENTENCE or len(re.findall(r"[A-Za-z]{2,}", quote)) < 4:
+        words = len(re.findall(r"[A-Za-z]{2,}", LINK_OR_IMAGE.sub(r"\1", quote)))
+        if len(quote) < 12 or len(quote) > MAX_SENTENCE or words < 4:
             continue
-        coverage = len(anchors & {_stem(t) for t in _claim_terms(quote)}) / len(anchors) if anchors else 0
+        prose = words >= 8 and not quote.startswith("![")
+        opening = False
+        if prose:
+            prose_seen += 1
+            opening = prose_seen <= lede
+        coverage = len(anchors & {_stem(t) for t in _text_terms(quote)}) / len(anchors) if anchors else 0
         score = coverage * 3
+        if OUTCOME_CUE.search(quote):
+            score += 1.0
         if ATTRIBUTION_CUE.search(quote):
             score += 1.2
-        if "](" in quote or "http" in quote:
-            score += 0.6
-        if position < lede:
+        if prose and ("](" in quote or "http" in quote):
+            score += 0.6  # a link inside a sentence is often a citation; a menu of links never is
+        if opening:
             score += 1.0
         if re.search(r"\d", quote):
             score += 0.3

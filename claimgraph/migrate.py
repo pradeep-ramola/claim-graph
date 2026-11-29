@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from .engine import build_answer, claim_period
 from .models import InvestigationRequest
 from .models import Report
-from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at, verify_conflicts
+from .signals import ANALYSIS_VERSION, analyze, assess_stances, earliest_on_claim, infer_published_at, verify_positions
 from .storage import Store
 
 
@@ -61,7 +61,7 @@ def refresh(report: Report, provider=None, fill_stances: bool = True) -> Report:
     if fill_stances and (needs_stance(report) or (provider is not None and lacks_positions(report))):
         assess_stances(report.claim, report.sources, provider, skip_assessed=True,
                        period=period.label if period else None)
-        verify_conflicts(report.claim, [s for s in report.sources if s.claim_stance in ("addresses", None)], provider,
+        verify_positions(report.claim, [s for s in report.sources if s.claim_stance in ("addresses", None)], provider,
                          period.label if period else None)
         # The answer depends on whether sources report or dispute the claim, so it is rebuilt too.
         report.answer = build_answer(report.claim, report.sources, report.edges, report.finding.sensitive_claim)

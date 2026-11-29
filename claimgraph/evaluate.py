@@ -161,8 +161,8 @@ def synthetic(dataset: Path, live: bool) -> dict:
             "provider_failures": failures, **score(predictions)}
 
 
-def _reviewed_page(store, row: dict) -> tuple[Article | None, str | None]:
-    """The page a person reviewed, as the run read it, and the claim's period."""
+def _reviewed_page(store, row: dict):
+    """The page a person reviewed, as the run read it, and the claim's period (or None)."""
     from .engine import claim_period
     report = store.get(row["report_id"])
     if report is None:
@@ -171,14 +171,23 @@ def _reviewed_page(store, row: dict) -> tuple[Article | None, str | None]:
         period = claim_period(InvestigationRequest(claim=report.claim, mode="live"))
     except ValueError:
         period = None
-    label = period.label if period else None
     for source in report.sources:
         if str(source.url) == row["url"]:
-            return Article(url=source.url, title=source.title, text=source.text, published_at=source.published_at), label
+            return Article(url=source.url, title=source.title, text=source.text, published_at=source.published_at), period
     for item in report.discarded_sources:
         if str(item.url) == row["url"] and item.text:
-            return Article(url=item.url, title=item.title, text=item.text, published_at=item.published_at), label
-    return None, label
+            return Article(url=item.url, title=item.title, text=item.text, published_at=item.published_at), period
+    return None, period
+
+
+def _ruled_out(claim: str, article: Article, period) -> bool:
+    """The rules a run applies before the model reads a page: listings and hubs, relevance, and dates."""
+    from datetime import timedelta
+
+    from .engine import assess_relevance, is_index_page
+    if is_index_page(article, claim) or not assess_relevance(claim, article)[0]:
+        return True
+    return bool(period and article.published_at and article.published_at.date() < period.start - timedelta(days=1))
 
 
 def claim_check_scores(store, provider=None) -> dict:
@@ -188,18 +197,11 @@ def claim_check_scores(store, provider=None) -> dict:
     current claim check on each reviewed page as the run read it, to measure a prompt or
     model change on the same pages. A person's latest review of a page counts.
     """
-    import inspect
-
-    from .signals import settle_stance, stance_parts
+    from .signals import check_claim
     latest: dict[tuple[str, str], dict] = {}
     for row in store.claim_reviews():
         if row["about"] in ("yes", "no"):
             latest[(row["report_id"], row["url"])] = row
-    if provider is not None:
-        try:
-            accepts_period = "period" in inspect.signature(provider.claim_stance).parameters
-        except (TypeError, ValueError):
-            accepts_period = False
     scored, skipped = [], 0
     for row in latest.values():
         about, position = row["predicted_about"], row["predicted_position"]
@@ -208,14 +210,16 @@ def claim_check_scores(store, provider=None) -> dict:
             if article is None:
                 skipped += 1
                 continue
-            options = {"period": period} if period and accepts_period else {}
-            try:
-                stance, quote, position = stance_parts(provider.claim_stance(row["claim"], article, **options))
-            except ProviderError:
-                skipped += 1
-                continue
-            stance, _ = settle_stance(stance, quote, article.text)
-            about, position = ("yes", position) if stance == "addresses" else ("no", None)
+            if _ruled_out(row["claim"], article, period):
+                about, position = "no", None
+            else:
+                try:
+                    stance, quote, position = check_claim(provider, row["claim"], article,
+                                                          period.label if period else None)
+                except ProviderError:
+                    skipped += 1
+                    continue
+                about, position = ("yes", position) if stance == "addresses" else ("no", None)
         scored.append({"title": row["title"], "url": row["url"], "labelled": row["about"], "decided": about,
                        "labelled_position": row["position"], "decided_position": position})
     agree = sum(item["labelled"] == item["decided"] for item in scored)

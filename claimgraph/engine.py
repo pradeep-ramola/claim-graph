@@ -19,7 +19,7 @@ from .providers import Provider, ProviderError
 from .signals import (
     ANALYSIS_VERSION, ASSET_PATH, GENERIC_HOST_LABELS, WIRE_DATELINE, WIRE_DOMAINS, analyze, assess_stances,
     detect_connections, earliest_on_claim, infer_published_at, registrable_label, settle_stance, shared_passage,
-    stance_parts, verify_conflicts,
+    check_claim, stance_parts, verify_positions,
 )
 from .statements import build_statements, compare_statements, extract_statement
 from .workflow import WorkflowState
@@ -71,6 +71,18 @@ def claim_terms(value: str) -> set[str]:
     return {token for token in tokens if token not in STOP_WORDS and (len(token) >= 3 or token.isdigit())}
 
 
+def text_hash(article: Article) -> str:
+    return hashlib.sha256(article.text.encode()).hexdigest()
+
+
+def text_terms(value: str) -> set[str]:
+    """Claim terms of a text, plus adjacent words joined, so "Sri Lanka" matches a claim that writes "srilanka"."""
+    tokens = re.findall(r"[a-z0-9]+", re.sub(r"(?<=\w)-(?=\w)", "", value.lower()))
+    joined = {first + second for first, second in zip(tokens, tokens[1:], strict=False)
+              if first.isalpha() and second.isalpha() and len(first + second) >= 6}
+    return claim_terms(value) | joined
+
+
 def assess_relevance(claim: str, article: Article) -> tuple[bool, float, list[str]]:
     """Reject obvious search drift without pretending to judge source credibility.
 
@@ -83,8 +95,8 @@ def assess_relevance(claim: str, article: Article) -> tuple[bool, float, list[st
     if not anchors:
         return True, 1.0, []
     title_host = f"{article.title} {urlsplit(str(article.url)).hostname or ''}"
-    title_terms = claim_terms(title_host)
-    lead_terms = claim_terms(article.text[:3000])
+    title_terms = text_terms(title_host)
+    lead_terms = text_terms(article.text[:3000])
     all_matches = sorted(anchors & (title_terms | lead_terms))
     title_matches = anchors & title_terms
     required_lead = min(2, len(anchors))
@@ -138,11 +150,20 @@ def is_listing_url(url) -> bool:
     return len(segments) <= 2 and all(segment.lower() in SECTION_WORDS for segment in segments)
 
 
+HUB_TERMS = re.compile(r"\b(fixtures|schedule|points table|standings|results|live scores?|scorecard|scores|news|"
+                       r"squads?|stats|rankings|highlights|matches)\b", re.I)
+
+
+def is_hub_title(title: str) -> bool:
+    """A title that lists a site's sections ("Fixtures, Live Score, Schedule, Points Table & News") is a hub."""
+    return len({term.lower() for term in HUB_TERMS.findall(title)}) >= 3
+
+
 def is_index_page(article: Article, claim: str) -> bool:
-    """Section fronts, tag and author pages list many stories; they are not an account of the claim."""
-    path = urlsplit(str(article.url)).path.rstrip("/")
-    if not path or INDEX_PATH.search(path):
+    """Listing pages, hubs and section fronts list many stories; they are not an account of the claim."""
+    if is_listing_url(article.url) or is_hub_title(article.title):
         return True
+    path = urlsplit(str(article.url)).path.rstrip("/")
     segments = [segment for segment in path.split("/") if segment]
     if len(segments) == 1 and not re.search(r"[\d-]", segments[0]) and len(segments[0]) <= 24:
         # Section fronts read like "Politics – Publisher": a short label, a separator, a brand.
@@ -704,6 +725,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     earlier_search_done = False
     searched_domains: set[str] = set()
     searched_queries: set[tuple] = set()
+    read_texts: set[str] = set()  # hashes of page texts already inspected, kept or left out
     fallback_actions: list[AgentAction] = []  # actions the conservative policy chose, not the planner
     stance_checked: dict[str, tuple] = {}
     pending = list(request.articles)
@@ -750,11 +772,6 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         search_parameters = inspect.signature(provider.search).parameters if provider else {}
     except (TypeError, ValueError):
         search_parameters = {}
-    try:
-        stance_parameters = inspect.signature(provider.claim_stance).parameters \
-            if provider is not None and hasattr(provider, "claim_stance") else {}
-    except (TypeError, ValueError):
-        stance_parameters = {}
 
     def leave_out(article: Article, category: str, reason: str, detail: str):
         discarded_sources.append(DiscardedSource(url=article.url, title=article.title, reason=reason, category=category,
@@ -805,16 +822,22 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         """Check new candidates against the claim in parallel, before any of them takes a source slot."""
         if not reads_claims or not getattr(provider, "classification_available", True):
             return
-        todo = [a for a in articles if canonical(a.url) not in visited and canonical(a.url) not in stance_checked
+        fresh: list[Article] = []
+        seen_here: set[str] = set()
+        for candidate in articles:  # a page with the same text as one already read is checked once
+            digest = text_hash(candidate)
+            if digest not in read_texts and digest not in seen_here:
+                seen_here.add(digest)
+                fresh.append(candidate)
+        todo = [a for a in fresh if canonical(a.url) not in visited and canonical(a.url) not in stance_checked
                 and assess_relevance(request.claim, a)[0] and not is_index_page(a, request.claim)
                 and not (period and a.published_at and a.published_at.date() < period.start - timedelta(days=1))]
         if not todo:
             return
-        options = {"period": period.label} if period and "period" in stance_parameters else {}
-
         def check(article: Article):
             try:
-                return canonical(article.url), provider.claim_stance(request.claim, article, **options)
+                return canonical(article.url), check_claim(provider, request.claim, article,
+                                                           period.label if period else None)
             except Exception:  # one failed check must not stop the investigation
                 return canonical(article.url), None
 
@@ -1122,6 +1145,12 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             event("deduplicate", url, WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
             continue
         visited.add(url)
+        digest = text_hash(article)
+        if digest in read_texts:
+            twin = next((source.id for source in sources if source.content_hash == digest), "a page already read")
+            event("deduplicate", f"{url}: same text as {twin}", WorkflowState.INSPECT, WorkflowState.BUDGET_CHECK)
+            continue
+        read_texts.add(digest)
         relevant, relevance_score, matched_terms = assess_relevance(request.claim, article)
         if request.mode == "live" and relevant and is_index_page(article, request.claim):
             leave_out(article, "not_an_article",
@@ -1170,7 +1199,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                     continue
                 off_claim_kept += 1
         source = Source(**article.model_dump(), id=f"s{len(sources)+1}",
-                        content_hash=hashlib.sha256(article.text.encode()).hexdigest(),
+                        content_hash=digest,
                         source_kind=source_kind(article, request.claim),
                         relevance_score=relevance_score,
                         matched_claim_terms=matched_terms,
@@ -1350,11 +1379,14 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if counts["addresses"] == 0:
             warnings.append("No retrieved source addresses the claim itself; related coverage is shown for context only.")
         on_claim_sources = [source for source in sources if on_claim(source)]
-        if stop != "cancelled" and len({s.claim_position for s in on_claim_sources} & {"supports", "disputes"}) == 2:
-            changed = verify_conflicts(request.claim, on_claim_sources, provider, period.label if period else None)
-            event("check_claim", f"Sources disagree, so each quoted sentence was read again on its own; "
-                  f"{len(changed)} reading{'s' if len(changed) != 1 else ''} changed.",
-                  WorkflowState.FINALIZE, WorkflowState.FINALIZE)
+        if stop != "cancelled":
+            checked, changed = verify_positions(request.claim, on_claim_sources, provider,
+                                                period.label if period else None)
+            if checked:
+                event("check_claim", f"Read {len(checked)} quoted sentence{'s' if len(checked) != 1 else ''} again "
+                      f"on {'their' if len(checked) != 1 else 'its'} own; {len(changed)} reading"
+                      f"{'s' if len(changed) != 1 else ''} changed.",
+                      WorkflowState.FINALIZE, WorkflowState.FINALIZE)
     answer = build_answer(request.claim, sources, edges, sensitive)
     undated = [source for source in sources if on_claim(source) and not source.published_at]
     if request.mode == "live" and undated and hasattr(provider, "archive_dates") and stop != "cancelled":

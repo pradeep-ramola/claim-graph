@@ -150,7 +150,7 @@ class Reader(Unclear):
 
 ON_1 = article("one", "Company X layoffs", "Company X plans to lay off 5000 employees, the company said on Monday.")
 ON_2 = article("two", "Company X job cuts", "Company X plans to lay off 5000 employees, across three plants in total.")
-OFF = [article(f"off{n}", "Company X stock", "Company X shares rose on Tuesday after earnings beat expectations.")
+OFF = [article(f"off{n}", "Company X stock", f"Company X shares rose {n}% on Tuesday after earnings beat expectations.")
        for n in range(1, 5)]
 
 
@@ -896,7 +896,7 @@ def test_the_claim_check_says_whether_a_source_reports_or_disputes_the_claim(mon
     assert provider.claim_stance(CLAIM, LATER)[2] == "disputes"
     assert provider.claim_stance(CLAIM, LATER)[2] is None  # an unknown position is dropped
     assert provider.claim_stance(CLAIM, LATER)[2] is None  # only a page about the claim has one
-    assert "'disputes' when it contradicts the claim" in sent[0]["messages"][0]["content"]
+    assert "- 'disputes': a sentence of it contradicts the claim" in sent[0]["messages"][0]["content"]
 
 
 WORLD_CUP = "India beat Australia in the 2023 Cricket World Cup final."
@@ -1063,7 +1063,9 @@ def test_people_can_correct_the_claim_check_and_see_it_scored(client):
             return "addresses", source.text.split(" in ")[0], "supports"
 
     rechecked = claim_check_scores(store, Reader())
-    assert rechecked["mode"] == "current claim check" and rechecked["about_accuracy"] == 1.0
+    # Scoring applies a run's own rules first: the 2024 page is ruled out by its date, whatever the model says.
+    assert rechecked["mode"] == "current claim check" and rechecked["about_accuracy"] == 0.5
+    assert rechecked["wrongly_left_out"] == 1
     assert rechecked["position_scored"] == 1 and rechecked["position_accuracy"] == 1.0
 
     client.delete(f"/v1/investigations/{report['id']}")
@@ -1086,16 +1088,69 @@ COMMENTARY = cup_article("live", "India 226/9 against Australia after Rohit Shar
                                  "World Cup final. Josh Hazlewood bowls.", 19)
 
 
+VIRAL = cup_article("fan", "India beat Australia in the 2023 Cricket World Cup final, a viral post said. "
+                           "It was shared widely.", 21)
+
+
 def test_disagreeing_sources_are_reread_sentence_by_sentence_before_the_answer_calls_it_a_conflict():
     provider = Rereader()
     result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
-                                              articles=[COMMENTARY, *AUSTRALIA_WON]), provider)
+                                              articles=[VIRAL, *AUSTRALIA_WON]), provider)
     assert len(provider.reread) == 3
     assert [source.claim_position for source in result.sources] == ["neutral", "disputes", "disputes"]
     assert result.answer.headline == "Retrieved reporting disputes the claim"
     assert result.brief.points[0].text == ("2 sources dispute the claim, and none reports it as stated. "
                                            "1 source mentions it without confirming it.")
-    assert any("read again on its own; 1 reading changed" in event.detail for event in result.trace)
+    assert any("Read 3 quoted sentences again on their own; 1 reading changed." == event.detail
+               for event in result.trace)
+
+
+def test_a_page_that_never_says_how_it_turned_out_is_about_the_topic_not_the_claim():
+    provider = Rereader()
+    result = investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
+                                              articles=[COMMENTARY]), provider)
+    # The commentary line is read again on its own, then the page is left out: it never states an outcome.
+    assert provider.reread == [COMMENTARY.text.split(". ")[0] + "."]
+    assert result.sources == [] and result.discarded_sources[0].category == "different_story"
+
+
+def test_a_page_read_as_off_the_claim_gets_a_second_look_when_it_states_the_outcome():
+    from claimgraph.signals import check_claim
+
+    class Hesitant:
+        """Calls the post off the claim at first, as the live model did once the date changed."""
+
+        def __init__(self, second):
+            self.second, self.calls = second, 0
+
+        def claim_stance(self, claim, source, period=None):
+            self.calls += 1
+            return ("related", None, None) if self.calls == 1 else (self.second, source.text.split("\n")[0], "supports")
+
+        def sentence_position(self, claim, title, sentence, period=None):
+            return "supports" if "lost to Sri Lanka A" in sentence else "neutral"
+
+    post = Article(url="https://www.instagram.com/p/example", title="CricketTimes.com on Instagram",
+                   text="Tilak Varma-led India A lost to Sri Lanka A in the 1st semifinal of Asia Cup Rising Stars 2026.\n\n"
+                        "#cricket #INDAvSLA")
+    claim = "india lost to srilanka cricket match nov 2026"
+    stance, quote, position = check_claim(Hesitant("addresses"), claim, post, "November 2026")
+    assert (stance, position) == ("addresses", "supports") and quote.startswith("Tilak Varma-led India A lost")
+    # Kept only when the second reading of the page agrees.
+    assert check_claim(Hesitant("related"), claim, post, "November 2026")[0] == "related"
+    # A preview names the teams but states no outcome, so it gets no second look.
+    preview = post.model_copy(update={"text": "India A meet Sri Lanka A in the semi-final in Doha on Wednesday."})
+    provider = Hesitant("addresses")
+    assert check_claim(provider, claim, preview, "November 2026")[0] == "related" and provider.calls == 1
+
+
+def test_hub_pages_are_not_articles():
+    from claimgraph.engine import is_hub_title, is_index_page
+    assert is_hub_title("Asia Cup Rising Stars 2026 Fixtures, Live Score, Schedule, Points Table & News")
+    assert not is_hub_title("Cricket News -Sri Lanka A vs India A,1st Semi-Final Match Result, Scoreboard, and Latest Updates")
+    assert not is_hub_title("Copa América 2024: Reaction, videos, results, how final was won - ESPN")
+    image = Article(url="https://ichef.example.com/news/abc.jpg.webp", title="abc.jpg.webp", text="x")
+    assert is_index_page(image, WORLD_CUP)
 
 
 def test_sources_that_agree_are_not_read_again():
@@ -1103,3 +1158,76 @@ def test_sources_that_agree_are_not_read_again():
     investigate(InvestigationRequest(claim=WORLD_CUP, mode="live", max_searches=1, max_steps=1,
                                      articles=AUSTRALIA_WON), provider)
     assert provider.reread == []
+
+
+# ---- slow servers cannot hold a run past its time budget --------------------------------------------
+
+def test_a_batch_of_page_lookups_returns_at_its_deadline():
+    import time as clock
+
+    from claimgraph import pagedates
+
+    def lookup(url):
+        clock.sleep(2 if "slow" in url else 0)
+        return url
+
+    started = clock.monotonic()
+    found = pagedates.within(0.3, lookup, ["https://fast.example/a", "https://slow.example/b"], 2)
+    assert found == {"https://fast.example/a": "https://fast.example/a"}
+    assert clock.monotonic() - started < 1.5
+
+
+def test_a_provider_reply_that_never_finishes_counts_as_a_timeout(monkeypatch):
+    import time as clock
+
+    from claimgraph import providers
+    provider = live_provider(monkeypatch)
+    monkeypatch.setattr(providers, "REQUEST_SECONDS", 0.2)
+    monkeypatch.setattr("claimgraph.providers.httpx.post", lambda *args, **kwargs: clock.sleep(1.5))
+    started = clock.monotonic()
+    with pytest.raises(ProviderError, match="timed out after two attempts"):
+        provider._post("https://api.tavily.com/search", {"query": "x"})
+    assert clock.monotonic() - started < 1.2
+
+
+# ---- duplicates, wrong participants -------------------------------------------------------------
+
+def test_pages_with_the_same_text_count_once():
+    landing = "Spain won the 2024 European Championship, beating England 2-1 in the final in Berlin."
+    pages = [Article(url=f"https://www.uefa.com/euro2024/news/{n}", title="Season 2024 | UEFA EURO 2024", text=landing)
+             for n in range(3)]
+    result = investigate(InvestigationRequest(claim="Germany won the European Championship in July 2024.",
+                                              mode="offline", articles=pages))
+    assert len(result.sources) == 1
+    assert sum("same text as s1" in event.detail for event in result.trace) == 2
+
+
+def test_the_claim_check_knows_a_claim_can_name_the_wrong_winner(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload)
+                        or model_reply({"stance": "related", "position": None, "sentence": None}))
+    provider.claim_stance("Germany won the European Championship in July 2024.", LATER)
+    assert "names a different winner, result or actor addresses the claim and disputes it" in (
+        sent[0]["messages"][0]["content"])
+
+
+def test_the_second_look_matches_word_stems():
+    from claimgraph.signals import outcome_sentence
+    text = ("Spain are European champions for a record-breaking fourth time following a 2-1 win against England in "
+            "Berlin in July 2024. The final was watched by millions.")
+    assert outcome_sentence("Germany won the European Championship in July 2024.", text, 3).startswith("Spain are")
+
+
+
+def test_menus_never_count_as_a_page_opening():
+    from claimgraph.passages import numbered
+    menu = "\n".join(f"{n}. [Skip to section {n}](#section-{n})" for n in range(1, 8))
+    filler = "\n".join(f"Paragraph {n} talks about the weather and the stadium crowd in some detail." for n in range(40))
+    text = (f"{menu}\n\n# Euro 2024: Spain strike late, beating England 2-1 in final\n\n"
+            f"Spain have won the Euro 2024 final, beating England 2-1 after a late winner from Mikel Oyarzabal.\n\n{filler}")
+    page = Article(url="https://news.example/euro-final", title="Euro 2024 final", text=text)
+    shown = [sentence for _, sentence in numbered("Germany won the European Championship in July 2024.", page, "S",
+                                                   limit=6, lede=3)]
+    assert any(sentence.startswith("Spain have won the Euro 2024 final") for sentence in shown)
+    assert not any("Skip to section" in sentence for sentence in shown)

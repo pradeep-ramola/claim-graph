@@ -41,7 +41,7 @@ Undefined denominators are reported as null, never perfect scores. F1 in the inc
 The claim check decides which results are kept and whether each reports or disputes the claim, so most visible errors start there. In the app, each kept source's details and each left-out result have buttons: reports the claim, disputes it, only mentions it, not about the claim, or not sure. A correction is stored with what the run decided and never changes the report.
 
 - `python -m claimgraph.evaluate --claim-checks` scores the saved runs against the latest correction of each page: accuracy of the keep-or-leave-out decision, how many pages were wrongly kept or wrongly left out, and the accuracy of report-or-dispute readings where both exist. It lists up to 25 disagreements.
-- `--claim-checks --live` reads each corrected page again, as the run read it, with the current claim check (one model call per page). Run it before and after a prompt or model change to measure the change on the same pages. Left-out pages saved before this feature have no stored text and are skipped.
+- `--claim-checks --live` reads each corrected page again, as the run read it, through the same rules and settled claim check that runs use (listing and hub pages, the relevance check and the claimed period come first, without a model call) (one model call per page). Run it before and after a prompt or model change to measure the change on the same pages. Left-out pages saved before this feature have no stored text and are skipped.
 
 ## Failure and ablation studies
 
