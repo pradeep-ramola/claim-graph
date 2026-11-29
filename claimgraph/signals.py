@@ -573,8 +573,8 @@ def outcome_sentence(claim: str, text: str, anchors_needed: int, distinct_needed
     best, best_score = None, (0, 0)
     for _, sentence in sentences(text[:50000]):
         quote = sentence.strip()
-        if len(quote) > 400 or not OUTCOME_CUE.search(quote):
-            continue
+        if len(quote) > 400 or not OUTCOME_CUE.search(quote) or quote.rstrip('"”').endswith("…"):
+            continue  # a title echo cut off mid-sentence ("…to Sri Lanka A in t…") is never the sentence to read
         stems = {_stem(term) for term in text_terms(quote)}
         count, names = len(anchors & stems), len(distinctive & stems)
         enough = count >= min(anchors_needed, len(anchors)) or (

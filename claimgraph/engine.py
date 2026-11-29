@@ -88,6 +88,30 @@ def is_unreadable(article: Article) -> bool:
     return len(article.text) < 1500 and bool(BLOCKED_TEXT.search(article.text))
 
 
+def faithful_rewrite(original: str, rewritten: str | None) -> bool:
+    """A rewritten claim may respell, tidy and spell out, never add or drop.
+
+    Every term of the original must survive ("srilanka" as "Sri Lanka", "nov" as "November"), and
+    every term of the rewrite must come from the original, so no name, place, number or stage
+    such as "semi-final" can be added.
+    """
+    if not rewritten or len(rewritten) > 2 * len(original) + 60:
+        return False
+    before = claim_terms(original)
+    tokens = re.findall(r"[a-z0-9]+", re.sub(r"(?<=\w)-(?=\w)", "", rewritten.lower()))
+    pairs = {first + second for first, second in zip(tokens, tokens[1:], strict=False)}
+    joined = {token for first, second in zip(tokens, tokens[1:], strict=False) if first + second in before
+              for token in (first, second)}
+    after = claim_terms(rewritten)
+
+    def extends(new: str, old: str) -> bool:
+        return old.isalpha() and len(old) >= 3 and new.startswith(old)
+
+    if not all(term in before or term in joined or any(extends(term, old) for old in before) for term in after):
+        return False
+    return all(old in after or old in pairs or any(extends(new, old) for new in after) for old in before)
+
+
 def text_hash(article: Article) -> str:
     return hashlib.sha256(article.text.encode()).hexdigest()
 
@@ -790,6 +814,17 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     time_hint = event_time_hint(request)
     period = claim_period(request)
     today = datetime.now(UTC).date()
+    # Model steps read the claim as one clear sentence; dates, relevance and statements keep the wording typed.
+    model_claim = request.claim
+    if request.mode == "live" and provider is not None and hasattr(provider, "normalize_claim"):
+        try:
+            rewritten = provider.normalize_claim(request.claim)
+        except Exception:  # the claim as typed still works
+            rewritten = None
+        if rewritten and rewritten != request.claim and faithful_rewrite(request.claim, rewritten):
+            model_claim = rewritten
+            event("normalize_claim", f"Model steps read the claim as: “{rewritten}”",
+                  WorkflowState.INITIALIZE, WorkflowState.INITIALIZE)
     try:
         search_parameters = inspect.signature(provider.search).parameters if provider else {}
     except (TypeError, ValueError):
@@ -859,7 +894,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             return
         def check(article: Article):
             try:
-                return canonical(article.url), check_claim(provider, request.claim, article,
+                return canonical(article.url), check_claim(provider, model_claim, article,
                                                            period.label if period else None)
             except Exception:  # one failed check must not stop the investigation
                 return canonical(article.url), None
@@ -1003,7 +1038,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         if not hasattr(provider, "plan"):
             return fallback_action("Provider has no planner; used the conservative retrieval policy.")
         try:
-            action = provider.plan(request.claim, state)
+            action = provider.plan(model_claim, state)
         except ProviderError as error:
             warnings.append(str(error))
             event("recover", "Planner failed; used the conservative retrieval policy.",
@@ -1102,7 +1137,9 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                             extractions < request.max_extractions or searches < request.max_searches
                         )
                         reserve = 1 if follow_up_available and remaining_sources > 1 else 0
-                        search_limit = max(1, min(3, remaining_sources - reserve))
+                        # Up to five results (the claim check leaves many out), never more than the free slots
+                        # minus one kept for a follow-up such as a primary page an article links to.
+                        search_limit = max(1, min(5, remaining_sources - reserve))
                         options: dict = {}
                         if domains:
                             options["domains"] = domains
@@ -1148,7 +1185,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                 event("extract", f"Extraction {extractions}: {len(urls)} supplied or discovered URL(s).",
                       WorkflowState.PLAN, WorkflowState.EXTRACT)
                 try:
-                    pending = provider.extract(urls, request.claim)
+                    pending = provider.extract(urls, model_claim)
                     pending = with_page_dates(pending)
                     read_claims(pending)
                 except ProviderError as error:
@@ -1310,7 +1347,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                       WorkflowState.VALIDATE_EDGE, WorkflowState.UPDATE_GRAPH)
                 continue
             try:
-                edge = (provider.classify(request.claim, a, b) if request.mode == "live"
+                edge = (provider.classify(model_claim, a, b) if request.mode == "live"
                         else conservative_relation(a, b, request.claim))
                 edge = validate_edge(edge, a, b)
                 edges.append(edge)
@@ -1325,7 +1362,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                     event("repair_edge", f"Requested one evidence repair for {a.id} → {b.id}.",
                           WorkflowState.VALIDATE_EDGE, WorkflowState.REPAIR_EDGE)
                     try:
-                        repaired = validate_edge(provider.repair(request.claim, a, b, str(error)), a, b)
+                        repaired = validate_edge(provider.repair(model_claim, a, b, str(error)), a, b)
                     except ProviderError as repair_error:
                         warnings.append(str(repair_error))
                 if repaired is not None:
@@ -1398,7 +1435,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     finding = build_finding(sources, edges, len(discarded_sources), sensitive)
     lineages = build_lineages(sources, edges, groups)
     if request.mode == "live" and sources:
-        counts = assess_stances(request.claim, sources, provider, skip_assessed=True,
+        counts = assess_stances(model_claim, sources, provider, skip_assessed=True,
                                 period=period.label if period else None)
         event("check_claim",
               f"{counts['addresses']} of {len(sources)} source(s) address the claim itself; "
@@ -1408,7 +1445,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
             warnings.append("No retrieved source addresses the claim itself; related coverage is shown for context only.")
         on_claim_sources = [source for source in sources if on_claim(source)]
         if stop != "cancelled":
-            checked, changed = verify_positions(request.claim, on_claim_sources, provider,
+            checked, changed = verify_positions(model_claim, on_claim_sources, provider,
                                                 period.label if period else None)
             if checked:
                 event("check_claim", f"Read {len(checked)} quoted sentence{'s' if len(checked) != 1 else ''} again "
@@ -1437,6 +1474,7 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
     usage = {key: int(value) for key, value in (getattr(provider, "usage", None) or {}).items()
              if isinstance(value, int)}
     return Report(id=report_id, claim=request.claim, mode=request.mode, sources=sources, edges=edges,
+                  checked_claim=model_claim if model_claim != request.claim else None,
                   evidence_chains=groups, lineages=lineages, earliest_available=earliest,
                   unresolved_sources=unresolved,
                   warnings=list(dict.fromkeys(warnings)), trace=trace, stop_reason=stop,

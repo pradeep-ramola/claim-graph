@@ -416,7 +416,7 @@ def test_search_reserves_source_capacity_and_prioritizes_claim_domain_links():
     request = fixture_request(mode="live", articles=[], max_sources=5, max_searches=1,
                               max_extractions=1, max_steps=2)
     result = investigate(request, provider)
-    assert provider.search_limits == [3]
+    assert provider.search_limits == [4]  # five slots, one kept for the follow-up extraction
     assert provider.extracted[0] == "https://company-x.example/news/original-announcement"
     assert any(str(source.url).startswith("https://company-x.example/news/") for source in result.sources)
 

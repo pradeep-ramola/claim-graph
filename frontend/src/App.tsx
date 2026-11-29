@@ -447,6 +447,7 @@ export function App() {
                 <div>
                   <p className="report-meta">{report.mode === "offline" ? "Sample run, supplied articles" : "Live web investigation"} · {compactId(report.id)}</p>
                   <h1 className="claim">{report.claim}</h1>
+                  {report.checked_claim && <p className="checked-as">Checked as: “{report.checked_claim}”</p>}
                 </div>
                 <div className="report-actions">
                   <button type="button" className="btn secondary" onClick={() => void copySummary()}><ClipboardCopy size={15} /> {copied ? "Copied" : "Copy summary"}</button>

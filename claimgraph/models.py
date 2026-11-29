@@ -344,6 +344,8 @@ class AgentAction(BaseModel):
 class Report(BaseModel):
     id: str
     claim: str
+    # The claim as model steps read it, when that differs from the wording typed.
+    checked_claim: str | None = None
     mode: str
     sources: list[Source]
     edges: list[Edge]

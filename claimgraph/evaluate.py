@@ -206,6 +206,21 @@ def claim_check_scores(store, provider=None) -> dict:
     for row in store.claim_reviews():
         if row["about"] in ("yes", "no"):
             latest[(row["report_id"], row["url"])] = row
+    from .engine import faithful_rewrite
+    rewrites: dict[str, str] = {}
+
+    def model_claim(claim: str) -> str:
+        """The claim as a run's model steps read it."""
+        if claim not in rewrites:
+            rewritten = None
+            if hasattr(provider, "normalize_claim"):
+                try:
+                    rewritten = provider.normalize_claim(claim)
+                except ProviderError:
+                    rewritten = None
+            rewrites[claim] = rewritten if faithful_rewrite(claim, rewritten) else claim
+        return rewrites[claim]
+
     scored, skipped = [], 0
     for row in latest.values():
         about, position = row["predicted_about"], row["predicted_position"]
@@ -218,7 +233,7 @@ def claim_check_scores(store, provider=None) -> dict:
                 about, position = "no", None
             else:
                 try:
-                    stance, quote, position = check_claim(provider, row["claim"], article,
+                    stance, quote, position = check_claim(provider, model_claim(row["claim"]), article,
                                                           period.label if period else None)
                 except ProviderError:
                     skipped += 1

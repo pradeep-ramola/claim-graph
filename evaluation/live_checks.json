@@ -2,31 +2,54 @@
   {
     "claim": "India beat Australia in the 2023 Cricket World Cup final.",
     "why": "A false claim: coverage of the final disputes it.",
-    "expect": {"answer": "disputed", "min_sources": 2}
+    "expect": {
+      "answer": "disputed",
+      "min_sources": 2
+    }
   },
   {
     "claim": "Argentina won the Copa América in July 2024.",
     "why": "A true claim about a recurring event; the 2021 win must not count.",
-    "expect": {"answer": "reported", "min_sources": 2}
+    "expect": {
+      "answer": "reported",
+      "min_sources": 2
+    }
   },
   {
     "claim": "Germany won the European Championship in July 2024.",
     "why": "A false claim naming the wrong winner: reports of Spain's win dispute it without naming Germany.",
-    "expect": {"answer": "disputed", "min_sources": 2}
+    "expect": {
+      "answer": "disputed",
+      "min_sources": 2
+    }
   },
   {
     "claim": "Real Madrid won the Champions League final in June 2024.",
     "why": "A true claim; the 2022 final must not count.",
-    "expect": {"answer": "reported", "min_sources": 2}
+    "expect": {
+      "answer": "reported",
+      "min_sources": 2
+    }
   },
   {
     "claim": "india lost to srilanka cricket match nov 2026",
-    "why": "A month-and-year claim typed casually; player profile and stats pages must never be kept.",
-    "expect": {"answer": "reported", "min_sources": 1, "no_url": ["player-profile", "career-stats", "/team/"]}
+    "why": "A month-and-year claim typed casually: it should find several reports of the semi-final, and player profile or stats pages must never be kept.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3,
+      "no_url": [
+        "player-profile",
+        "career-stats",
+        "/team/"
+      ]
+    }
   },
   {
     "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
     "why": "A made-up claim: nothing should report it.",
-    "expect": {"answer": "inconclusive", "max_sources": 0}
+    "expect": {
+      "answer": "inconclusive",
+      "max_sources": 0
+    }
   }
 ]

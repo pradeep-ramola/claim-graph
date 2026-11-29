@@ -1369,3 +1369,54 @@ def test_a_run_gives_its_provider_a_deadline():
     started = clock.monotonic()
     investigate(InvestigationRequest(claim=CLAIM, mode="live", max_searches=1, max_steps=1, max_seconds=40), provider)
     assert started + 40 + FINISH_SECONDS - 1 <= provider.deadline <= clock.monotonic() + 40 + FINISH_SECONDS
+
+
+def test_a_claimed_period_searches_the_general_index(monkeypatch):
+    provider = live_provider(monkeypatch)
+    sent = []
+    monkeypatch.setattr(provider, "_post", lambda url, payload, headers=None: sent.append(payload) or {"results": []})
+    provider.search("india lost to srilanka cricket match nov 2026", 5, since=date(2026, 10, 30), until=date(2026, 11, 29))
+    provider.search("Company X plans layoffs", 5)
+    assert sent[0]["topic"] == "general" and sent[0]["start_date"] == "2026-10-30"
+    assert sent[1]["topic"] == "news"  # an undated claim is still searched as current news
+
+
+
+def test_a_rewritten_claim_may_respell_but_never_add_or_drop():
+    from claimgraph.engine import faithful_rewrite
+    typed = "india lost to srilanka cricket match nov 2026"
+    assert faithful_rewrite(typed, "India lost to Sri Lanka in a cricket match in November 2026.")
+    assert not faithful_rewrite(typed, "India A lost to Sri Lanka A in the Asia Cup semi-final in November 2026.")
+    assert not faithful_rewrite(typed, "India lost to Sri Lanka in a match in November 2026.")  # dropped "cricket"
+    assert not faithful_rewrite(typed, "India lost to Sri Lanka by 8 wickets in a cricket match in November 2026.")
+    assert not faithful_rewrite(typed, None)
+
+
+def test_model_steps_read_the_rewritten_claim_and_the_report_keeps_the_typed_one():
+    class Rewriting(Unclear):
+        def __init__(self):
+            super().__init__()
+            self.claims = []
+
+        def normalize_claim(self, claim):
+            return "India lost to Sri Lanka in a cricket match in November 2026."
+
+        def claim_stance(self, claim, source, period=None):
+            self.claims.append(claim)
+            return "related", None, None
+
+    typed = "india lost to srilanka cricket match nov 2026"
+    page = Article(url="https://news.example/cricket/match", title="India v Sri Lanka", text=typed + " report.")
+    provider = Rewriting()
+    report = investigate(InvestigationRequest(claim=typed, mode="live", max_searches=1, max_steps=1, articles=[page]),
+                         provider)
+    assert provider.claims == ["India lost to Sri Lanka in a cricket match in November 2026."]
+    assert report.claim == typed and report.checked_claim == provider.claims[0]
+
+
+def test_a_cut_off_title_echo_is_never_the_second_look_sentence():
+    from claimgraph.signals import outcome_sentence
+    text = ('# Cricwick on Instagram: "India A are ELIMINATED, losing to Sri Lanka A in t…"\n\n'
+            "India A are ELIMINATED from the Rising Stars, losing comprehensively to Sri Lanka A in the semi final.\n")
+    assert outcome_sentence("india lost to srilanka cricket match nov 2026", text, 3, distinct_needed=2).startswith(
+        "India A are ELIMINATED from the Rising Stars")

@@ -185,6 +185,8 @@ export interface Report {
   answer: ClaimAnswer;
   finding: Finding;
   discarded_sources: DiscardedSource[];
+  /** The claim as model steps read it, when that differs from the wording typed. */
+  checked_claim?: string | null;
   connections: Connection[];
   upstreams: Upstream[];
   trails: EvidenceTrail[];
