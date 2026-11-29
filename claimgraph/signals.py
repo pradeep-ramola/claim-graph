@@ -540,9 +540,25 @@ def reread_position(provider, claim: str, title: str, quote: str, period: str | 
                     else provider.sentence_position(claim, title, quote, period))
     except Exception:  # a failed check keeps the claim check's reading
         return None
-    if position == "disputes" and _sentence_words(quote) < 6:
+    if position == "disputes" and (_sentence_words(quote) < 6 or vague_dispute(claim, quote)):
         position = "neutral"
     return position if position in CLAIM_POSITIONS else None
+
+
+def vague_dispute(claim: str, sentence: str | None) -> bool:
+    """A dispute that states no outcome and names fewer than three of the claim's terms could be about anything.
+
+    "There is no Apple-Netflix deal" (about the Apple TV app) names only the two companies, so it does not
+    dispute a claimed purchase; "Apple said it has not agreed to buy Netflix" names the purchase, and a
+    different winner ("the tournament was won by Spain") states an outcome. A model reading the sentence alone
+    took the first as a dispute however the rule was worded, so the rule is applied here.
+    """
+    from .engine import claim_terms, text_terms
+    if not sentence or OUTCOME_CUE.search(sentence):
+        return False
+    terms = {_stem(term) for term in claim_terms(claim)}
+    named = {_stem(term) for term in text_terms(sentence) | text_terms(sentence.replace("-", " "))}
+    return len(terms & named) < min(3, len(terms))
 
 
 def needs_reread(position: str | None, quote: str | None) -> bool:
@@ -616,6 +632,8 @@ def check_claim(provider, claim: str, article, period: str | None = None) -> tup
     # match or occasion ("New Zealand beat India") must not dispute a claim about India and Sri Lanka.
     if rereads and (needs_reread(position, quote) or position == "disputes"):
         position = reread_position(provider, claim, article.title, quote, period, article.published_at) or position
+    if position == "disputes" and vague_dispute(claim, quote):
+        position = "neutral"  # also when the re-read could not be made
     if not OUTCOME_CUE.search(claim):
         return stance, quote, position
     if stance == "addresses" and position in (None, "neutral") and not outcome_sentence(claim, article.text, 2):

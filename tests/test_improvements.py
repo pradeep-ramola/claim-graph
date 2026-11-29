@@ -1554,3 +1554,25 @@ def test_an_older_report_gets_its_answer_rebuilt_by_todays_rules():
     rebuilt = refresh(stale)
     assert rebuilt.answer == build_answer(report.claim, report.sources, report.edges, report.finding.sensitive_claim)
     assert rebuilt.answer.explanation != "Old rule."
+
+
+def test_a_dispute_that_names_neither_the_outcome_nor_the_claimed_event_only_mentions_it():
+    # Seen live: Business Insider's "There is no Apple-Netflix deal" (about the Apple TV app) disputed a made-up
+    # claimed purchase, though the model's reading of the sentence alone said so however the rule was worded.
+    from claimgraph.signals import check_claim, vague_dispute
+    claim = "Apple agreed to buy Netflix for 500 billion dollars in 2025."
+    vague = "There is no Apple-Netflix deal, people at both companies who don't want to be quoted say."
+    assert vague_dispute(claim, vague)
+    assert not vague_dispute(claim, "Apple said on Tuesday it has not agreed to buy Netflix.")
+    assert not vague_dispute("Germany won the European Championship in July 2024.",
+                             "The tournament itself was won by Spain, who defeated England 2–1 in the final.")
+
+    class Denies(Unclear):
+        def claim_stance(self, claim, source, period=None):
+            return "addresses", vague, "disputes"
+
+        def sentence_position(self, claim, title, sentence, period=None, published_at=None):
+            return "disputes"
+    page = Article(url="https://news.example/apple-netflix", title="Apple and Netflix: Still Frenemies",
+                   text="Netflix resisted Apple's TV app.\n\n" + vague + "\n")
+    assert check_claim(Denies(), claim, page)[2] == "neutral"
