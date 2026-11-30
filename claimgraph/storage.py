@@ -1,3 +1,7 @@
+# Annotations stay unevaluated: the Store.list method would otherwise shadow the builtin
+# `list` in later annotations such as `list[dict]` and fail at import on Python 3.11-3.13.
+from __future__ import annotations
+
 import json
 import sqlite3
 from contextlib import closing
