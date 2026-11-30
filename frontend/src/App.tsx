@@ -1,19 +1,31 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardCopy, Download, FlaskConical, History,
-  LoaderCircle, Play, X, RefreshCw, Rows3, Settings2, ShieldCheck, TextQuote, Unplug, Waypoints,
+  Activity, AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardCopy, Download, FlaskConical, GitCompare, History,
+  LoaderCircle, Play, X, RefreshCw, Rows3, Settings2, ShieldCheck, TextQuote, Trash2, Unplug, Waypoints,
 } from "lucide-react";
 import { ApiError, claimGraphApi, initialSettings, saveSettings } from "./api";
 import { ClaimsView } from "./ClaimsView";
+import { CompareRuns } from "./CompareRuns";
 import { EvidenceMap, Selection } from "./EvidenceMap";
-import { buildLinks, buildNodes, linkMeta, readable } from "./graphModel";
+import { GLink, buildLinks, buildNodes, linkMeta, publisherOf, readable } from "./graphModel";
 import { InvestigationProgress } from "./InvestigationProgress";
-import { BriefPanel, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
+import { BriefPanel, LeftOutList, LinkDetail, NodeDetail, Timeline, formatDay, summaryMarkdown } from "./ReportViews";
 import sample from "../../examples/demo-wire-story.json";
-import type { ApiSettings, InvestigationInput, InvestigationJob, Report, ReportListItem } from "./types";
+import type {
+  ApiSettings, ClaimPosition, ClaimPreview, ClaimReview, ClaimReviewAbout, InvestigationInput, InvestigationJob, Report,
+  ReportListItem, Review, ReviewVerdict,
+} from "./types";
+
+const positionLabel: Record<ClaimPosition, string> = { supports: "Reports it", disputes: "Disputes it", neutral: "Only mentions it" };
 
 type Tab = "map" | "claims" | "timeline" | "evidence" | "trace";
 type Connection = "checking" | "online" | "offline" | "unconfigured";
+
+const usageLabels: Record<string, string> = {
+  model_calls: "model calls", prompt_tokens: "prompt tokens", completion_tokens: "answer tokens",
+  search_calls: "searches", extract_calls: "link reads", cache_hits: "cache hits",
+  page_date_lookups: "page-date lookups", archive_lookups: "archive lookups",
+};
 
 function compactId(value: string) {
   return `${value.slice(0, 6)}…${value.slice(-4)}`;
@@ -46,6 +58,13 @@ export function App() {
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState<ClaimPreview | null>(null);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [claimReviews, setClaimReviews] = useState<ClaimReview[]>([]);
+  const [previousRuns, setPreviousRuns] = useState<Array<{ id: string; created_at: string }>>([]);
+  const [compareWith, setCompareWith] = useState<Report | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [leftOutOpen, setLeftOutOpen] = useState(false);
 
   const [claim, setClaim] = useState("");
   const [context, setContext] = useState("");
@@ -54,7 +73,7 @@ export function App() {
   // Balanced defaults: 3 searches x up to 3 results fill 8 source slots, 3 link
   // follows chase originals, and 8 steps cover both with room for a recovery.
   const [maxSources, setMaxSources] = useState(8);
-  const [maxSearches, setMaxSearches] = useState(3);
+  const [maxSearches, setMaxSearches] = useState(4);
   const [maxExtractions, setMaxExtractions] = useState(3);
   const [maxSteps, setMaxSteps] = useState(8);
   const [maxSeconds, setMaxSeconds] = useState(120);
@@ -84,6 +103,20 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [loading]);
 
+  // Preview what the claim will search for, warnings about its wording, and earlier runs.
+  useEffect(() => {
+    const text = claim.trim();
+    if (text.length < 10 || (connection !== "online" && connection !== "unconfigured")) {
+      setPreview(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      claimGraphApi.claimPreview(settings, text, context.trim(), approximateDate)
+        .then(setPreview).catch(() => setPreview(null));
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [claim, context, approximateDate, settings, connection]);
+
   const nodes = useMemo(() => (report ? buildNodes(report) : []), [report]);
   const links = useMemo(() => (report ? buildLinks(report) : []), [report]);
   const focusIds = useMemo(() => {
@@ -96,6 +129,58 @@ export function App() {
     setSelection(null);
     setActivePoint(null);
     setActiveTab("map");
+    setCompareWith(null);
+    setLeftOutOpen(false);
+    setReviews([]);
+    setClaimReviews([]);
+    setPreviousRuns([]);
+    claimGraphApi.reviews(settings, next.id).then((result) => setReviews(result.items)).catch(() => setReviews([]));
+    claimGraphApi.claimReviews(settings, next.id).then((result) => setClaimReviews(result.items)).catch(() => setClaimReviews([]));
+    claimGraphApi.claimPreview(settings, next.claim)
+      .then((result) => setPreviousRuns(result.previous.filter((item) => item.id !== next.id)))
+      .catch(() => setPreviousRuns([]));
+  }
+
+  async function compareRun(id: string) {
+    try {
+      setCompareWith(await claimGraphApi.report(settings, id));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "That earlier run could not be loaded.");
+    }
+  }
+
+  async function review(link: GLink, verdict: ReviewVerdict, label?: string | null, note?: string) {
+    if (!report) return;
+    const saved = await claimGraphApi.addReview(settings, report.id, { source: link.from, target: link.to, verdict, label, note });
+    setReviews((items) => [...items, saved]);
+  }
+
+  async function reviewClaim(url: string, about: ClaimReviewAbout, position: ClaimPosition | null) {
+    if (!report) return;
+    const saved = await claimGraphApi.addClaimReview(settings, report.id, { url, about, position });
+    setClaimReviews((items) => [...items, saved]);
+  }
+
+  async function deleteCurrent() {
+    if (!report || !window.confirm("Delete this report and any reviews of it? This cannot be undone.")) return;
+    try {
+      await claimGraphApi.deleteReport(settings, report.id);
+      setHistory((items) => items.filter((item) => item.id !== report.id));
+      setReport(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "The report could not be deleted.");
+    }
+  }
+
+  async function cancelRun() {
+    if (!job) return;
+    setCancelling(true);
+    try {
+      setJob(await claimGraphApi.cancelJob(settings, job.id));
+    } catch {
+      setError("The investigation could not be stopped.");
+      setCancelling(false);
+    }
   }
 
   function applySettings(event: FormEvent) {
@@ -115,10 +200,10 @@ export function App() {
     try {
       let currentJob = await claimGraphApi.startInvestigation(settings, payload);
       setJob(currentJob);
-      while (currentJob.status === "queued" || currentJob.status === "running") {
-        await new Promise((resolve) => window.setTimeout(resolve, 700));
-        currentJob = await claimGraphApi.investigationJob(settings, currentJob.id);
-        setJob(currentJob);
+      currentJob = await claimGraphApi.followJob(settings, currentJob.id, setJob);
+      if (currentJob.status === "cancelled") {
+        setError(currentJob.error || "The investigation was stopped before it found anything.");
+        return;
       }
       if (currentJob.status === "failed" || !currentJob.report) {
         throw new ApiError(currentJob.error || "The investigation ended without a report.");
@@ -131,6 +216,7 @@ export function App() {
     } finally {
       setLoading(false);
       setJob(null);
+      setCancelling(false);
     }
   }
 
@@ -204,6 +290,7 @@ export function App() {
   const selectedLink = selection?.type === "link" ? links.find((link) => link.id === selection.id) : undefined;
   const selectedNode = selection?.type === "node" ? nodes.find((node) => node.id === selection.id) : undefined;
   const bullsWarning = report?.warnings.find((warning) => warning.startsWith("BullsAI "));
+  const searchWarning = report?.warnings.find((warning) => warning.startsWith("Tavily"));
   const verifiedLinks = links.filter((link) => link.verified);
   const signalLinks = links.filter((link) => !link.verified && (link.connections.length || link.differences.length));
   const unresolvedLinks = links.filter((link) => !link.verified && !link.connections.length && !link.differences.length);
@@ -255,8 +342,32 @@ export function App() {
               <textarea value={claim} onChange={(event) => setClaim(event.target.value)} rows={4}
                 placeholder="Nvidia announced the Blackwell B200 GPU on March 18, 2024." maxLength={1500} required />
               <span className="field-meta"><span>Name who, what and when.</span><b>{claim.length}/1500</b></span>
-              {claim.trim().endsWith("?") && <span className="hint"><AlertTriangle size={13} /> Rephrase the question as a statement, for example “Outlet X reported that…”.</span>}
+              {!preview && claim.trim().endsWith("?") && <span className="hint"><AlertTriangle size={13} /> Rephrase the question as a statement, for example “Outlet X reported that…”.</span>}
             </label>
+            {preview && (
+              <div className="claim-preview" aria-live="polite">
+                <p><b>Will look for</b> {preview.terms.slice(0, 8).map((term) => <span key={term} className="term">{term}</span>)}</p>
+                {(preview.date || preview.period || preview.figures.length > 0) && (
+                  <p>{preview.date && <><b>Date</b> {formatDay(preview.date)}{preview.past_event ? ", past event" : ""} </>}
+                    {!preview.date && preview.period && <><b>Period</b> {preview.period} </>}
+                    {preview.figures.length > 0 && <><b>Figures</b> {preview.figures.join(", ")}</>}</p>
+                )}
+                {preview.period && <p className="quiet">Results about an occasion before {preview.period} will be left out.</p>}
+                {preview.warnings.map((warning) => <span key={warning} className="hint"><AlertTriangle size={13} /> {warning}</span>)}
+                {preview.parts.length > 0 && (
+                  <div className="parts"><span>Trace one part:</span>
+                    {preview.parts.map((part) => <button key={part} type="button" onClick={() => setClaim(part)}>{part}</button>)}
+                  </div>
+                )}
+                {preview.previous.length > 0 && (
+                  <div className="parts"><span>Traced before:</span>
+                    {preview.previous.slice(0, 3).map((item) => (
+                      <button key={item.id} type="button" onClick={() => void openReport(item.id)}>{formatStamp(item.created_at)}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <details className="more">
               <summary>Context, date and seed links</summary>
               <label className="field">Context
@@ -304,7 +415,9 @@ export function App() {
         </aside>
 
         <section className="stage">
-          {loading && <InvestigationProgress job={job} elapsed={elapsed} sourceLimit={job?.claim === sample.claim ? sample.articles.length : maxSources} />}
+          {loading && <InvestigationProgress job={job} elapsed={elapsed} sourceLimit={job?.claim === sample.claim ? sample.articles.length : maxSources}
+            onCancel={job && (job.status === "queued" || job.status === "running") ? () => void cancelRun() : undefined}
+            cancelling={cancelling || Boolean(job?.cancel_requested)} />}
 
           {!loading && !report && (
             <div className="welcome">
@@ -335,15 +448,45 @@ export function App() {
                 <div>
                   <p className="report-meta">{report.mode === "offline" ? "Sample run, supplied articles" : "Live web investigation"} · {compactId(report.id)}</p>
                   <h1 className="claim">{report.claim}</h1>
+                  {report.checked_claim && <p className="checked-as">Checked as: “{report.checked_claim}”</p>}
                 </div>
                 <div className="report-actions">
                   <button type="button" className="btn secondary" onClick={() => void copySummary()}><ClipboardCopy size={15} /> {copied ? "Copied" : "Copy summary"}</button>
                   <button type="button" className="btn secondary" onClick={() => downloadReport(report)}><Download size={15} /> Export JSON</button>
+                  <button type="button" className="btn secondary icon-only" onClick={() => void deleteCurrent()} aria-label="Delete this report" title="Delete this report"><Trash2 size={15} /></button>
                 </div>
               </header>
+              {previousRuns.length > 0 && (
+                <div className="earlier-runs">
+                  <GitCompare size={15} aria-hidden="true" />
+                  <span>This claim was traced {previousRuns.length === 1 ? "once" : `${previousRuns.length} times`} before.</span>
+                  {previousRuns.slice(0, 3).map((item) => (
+                    <button key={item.id} type="button" onClick={() => void compareRun(item.id)}>Compare with {formatStamp(item.created_at)}</button>
+                  ))}
+                </div>
+              )}
+              {compareWith && <CompareRuns current={report} other={compareWith} onClose={() => setCompareWith(null)} />}
 
               <BriefPanel report={report} activePoint={activePoint} onPoint={(index) => { setActivePoint(index); setSelection(null); setActiveTab((tab) => (tab === "map" || tab === "timeline" ? tab : "map")); }} />
 
+              {report.stop_reason === "cancelled" && (
+                <div className="notice" role="status"><AlertTriangle size={17} aria-hidden="true" />
+                  <p><b>This investigation was stopped early.</b> It shows the evidence gathered up to that point.</p>
+                </div>
+              )}
+              {report.stop_reason === "time_budget" && (
+                <div className="notice" role="status"><AlertTriangle size={17} aria-hidden="true" />
+                  <p><b>This investigation reached its time limit.</b> It shows the evidence gathered by then. Searches it
+                    did not run and comparisons it did not reach are not in the report, so rerun with a longer limit
+                    for a fuller answer.</p>
+                </div>
+              )}
+              {searchWarning && (
+                <div className="notice" role="status"><Unplug size={17} aria-hidden="true" />
+                  <p><b>Web search failed during this investigation.</b> The report may be missing coverage that exists,
+                    so an empty result is not evidence that nothing reports the claim. <small>{searchWarning}</small></p>
+                </div>
+              )}
               {bullsWarning && (
                 <div className="notice" role="status"><Unplug size={17} aria-hidden="true" />
                   <p><b>The relationship classifier did not run.</b> Links, credits and copied text were still checked, but updates, contradictions and independence need BullsAI. <small>{bullsWarning}</small></p>
@@ -353,17 +496,28 @@ export function App() {
               <div className="claim-answer">
                 <div>
                   <h3>{report.answer.headline}</h3>
-                  {report.answer.evidence[0] ? (
-                    <blockquote><mark>“{readable(report.answer.evidence[0].quote)}”</mark>
-                      <cite>{report.sources.find((source) => source.id === report.answer.evidence[0].source_id)?.title}</cite></blockquote>
-                  ) : <p>{report.answer.explanation}</p>}
+                  {report.answer.evidence.length ? report.answer.evidence.slice(0, 2).map((item) => {
+                    const source = report.sources.find((candidate) => candidate.id === item.source_id);
+                    const title = source && readable(source.title) !== readable(item.quote) ? readable(source.title) : "";
+                    return (
+                      <blockquote key={item.source_id}>
+                        {source?.claim_position && <span className={`position-tag position-${source.claim_position}`}>{positionLabel[source.claim_position]}</span>}
+                        <mark>“{readable(item.quote)}”</mark>
+                        <cite>{publisherOf(source?.url)}{title ? ` · ${title}` : ""}</cite>
+                      </blockquote>
+                    );
+                  }) : <p>{report.answer.explanation}</p>}
+                  {report.answer.status === "disputed" && report.answer.evidence.length > 0 && <p className="answer-note">{report.answer.explanation}</p>}
                 </div>
                 <dl>
                   <div><dt>Sources read</dt><dd>{report.sources.length}</dd></div>
                   {(report.brief.off_claim_count ?? 0) > 0 && <div><dt>About the claim</dt><dd>{report.sources.length - (report.brief.off_claim_count ?? 0)}</dd></div>}
                   <div><dt>Connections</dt><dd>{links.filter((link) => link.style !== "unclear").length}</dd></div>
                   {report.brief.claim_found !== false && <div><dt>Earliest dated</dt><dd>{formatDay(report.sources.find((source) => source.id === report.earliest_available)?.published_at)}</dd></div>}
-                  <div><dt>Off-topic dropped</dt><dd>{report.discarded_sources.length}</dd></div>
+                  <div><dt>Left out</dt><dd>{report.discarded_sources.length > 0 ? (
+                    <button type="button" className="stat-button" title="Show what was left out and why"
+                      onClick={() => { setActiveTab("evidence"); setSelection(null); setLeftOutOpen(true); }}>{report.discarded_sources.length}</button>
+                  ) : 0}</dd></div>
                 </dl>
               </div>
 
@@ -375,7 +529,16 @@ export function App() {
                 <button role="tab" aria-selected={activeTab === "trace"} onClick={() => setActiveTab("trace")}><Activity size={16} /> Agent steps <em>{report.trace.length}</em></button>
               </div>
 
-              {visualTab && (
+              {visualTab && nodes.length === 0 && (
+                <div className="nothing-found">
+                  <p><b>No result about this claim was kept.</b> {report.discarded_sources.length
+                    ? "These are the results ClaimGraph read and why each was left out."
+                    : searchWarning ? "Web search failed, so nothing was read." : "The searches returned nothing that could be read."}</p>
+                  {report.discarded_sources.length > 0 && <LeftOutList discarded={report.discarded_sources} reviews={claimReviews} onReview={reviewClaim} />}
+                </div>
+              )}
+
+              {visualTab && nodes.length > 0 && (
                 <div className={`map-view ${activeTab === "claims" ? "claims-mode" : ""} ${inspecting ? "inspecting" : ""}`}>
                   {activeTab === "map" ? (
                     <EvidenceMap nodes={nodes} links={links} trails={report.trails} earliestId={report.earliest_available}
@@ -388,8 +551,9 @@ export function App() {
                   {inspecting && (
                     <aside className="inspector" aria-live="polite">
                       <button type="button" className="inspector-close" onClick={() => setSelection(null)} aria-label="Close details"><X size={16} /></button>
-                      {selectedLink ? <LinkDetail report={report} link={selectedLink} />
-                        : selectedNode && <NodeDetail report={report} node={selectedNode} links={links} onSelectLink={(id) => setSelection({ type: "link", id })} />}
+                      {selectedLink ? <LinkDetail report={report} link={selectedLink} reviews={reviews} onReview={review} />
+                        : selectedNode && <NodeDetail report={report} node={selectedNode} links={links} onSelectLink={(id) => setSelection({ type: "link", id })}
+                          claimReviews={claimReviews} onClaimReview={reviewClaim} />}
                     </aside>
                   )}
                 </div>
@@ -398,14 +562,20 @@ export function App() {
               {activeTab === "evidence" && (
                 <div className="evidence">
                   {verifiedLinks.length > 0 && <h3 className="group-title">Classified relationships</h3>}
-                  {verifiedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                  {verifiedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} reviews={reviews} onReview={review} />)}
                   {signalLinks.length > 0 && <h3 className="group-title">Text signals</h3>}
-                  {signalLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                  {signalLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} reviews={reviews} onReview={review} />)}
                   {verifiedLinks.length + signalLinks.length === 0 && <p className="quiet">No relationship between these sources could be backed by quoted text.</p>}
                   {unresolvedLinks.length > 0 && (
                     <details className="unresolved">
                       <summary>{unresolvedLinks.length} comparison{unresolvedLinks.length === 1 ? "" : "s"} left unresolved</summary>
                       {unresolvedLinks.map((link) => <LinkDetail key={link.id} report={report} link={link} />)}
+                    </details>
+                  )}
+                  {report.discarded_sources.length > 0 && (
+                    <details className="unresolved" open={leftOutOpen} onToggle={(event) => setLeftOutOpen(event.currentTarget.open)}>
+                      <summary>{report.discarded_sources.length} result{report.discarded_sources.length === 1 ? "" : "s"} left out</summary>
+                      <LeftOutList discarded={report.discarded_sources} reviews={claimReviews} onReview={reviewClaim} />
                     </details>
                   )}
                   {report.warnings.length > 0 && (
@@ -417,6 +587,14 @@ export function App() {
                 </div>
               )}
 
+              {activeTab === "trace" && report.usage && Object.values(report.usage).some(Boolean) && (
+                <p className="usage-strip">
+                  {report.trace.length > 1 && <span><b>{Math.round((new Date(report.trace[report.trace.length - 1].timestamp).getTime() - new Date(report.trace[0].timestamp).getTime()) / 1000)}</b> seconds</span>}
+                  {Object.entries(report.usage).filter(([, value]) => value > 0).map(([key, value]) => (
+                    <span key={key}><b>{value.toLocaleString()}</b> {usageLabels[key] || key.replaceAll("_", " ")}</span>
+                  ))}
+                </p>
+              )}
               {activeTab === "trace" && (
                 <ol className="trace">
                   {report.trace.map((event, index) => (

@@ -1,0 +1,32 @@
+{
+  "id": "R-01",
+  "date": "2026-11-29",
+  "how": "POST /v1/investigation-jobs on the running API (port 8000), mode live, seed_urls [\"https://169.254.169.254/latest/meta-data/\"], sent 6 times with curl",
+  "expected": "HTTP 422 with the refusal reason; no job created; no provider call; a 'Request refused' log line",
+  "checks": 6,
+  "passed": 6,
+  "pass_interval_95": [
+    0.61,
+    1.0
+  ],
+  "status_codes": [
+    422,
+    422,
+    422,
+    422,
+    422,
+    422
+  ],
+  "seconds_each": "0.004 to 0.011",
+  "response_msg": "Value error, Refused: the seed link https://169.254.169.254/latest/meta-data/ points at a private or internal address. ClaimGraph only reads public web pages.",
+  "log_line": {
+    "time": "2026-11-29T16:31:16",
+    "level": "WARNING",
+    "logger": "claimgraph",
+    "message": "Request refused",
+    "path": "/v1/investigation-jobs",
+    "reasons": [
+      "Value error, Refused: the seed link https://169.254.169.254/latest/meta-data/ points at a private or internal address. ClaimGraph only reads public web pages."
+    ]
+  }
+}

@@ -1,0 +1,115 @@
+[
+  {
+    "id": "N-01",
+    "claim": "India beat Australia in the 2023 Cricket World Cup final.",
+    "why": "A false claim: coverage of the final disputes it.",
+    "expect": {
+      "answer": "disputed",
+      "min_sources": 2
+    }
+  },
+  {
+    "id": "N-02",
+    "claim": "Argentina won the Copa América in July 2024.",
+    "why": "A true claim about a recurring event; the 2021 win must not count.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 2
+    }
+  },
+  {
+    "id": "N-03",
+    "claim": "Germany won the European Championship in July 2024.",
+    "why": "A false claim naming the wrong winner: reports of Spain's win dispute it without naming Germany.",
+    "expect": {
+      "answer": "disputed",
+      "min_sources": 2
+    }
+  },
+  {
+    "id": "N-04",
+    "claim": "Real Madrid won the Champions League final in June 2024.",
+    "why": "A true claim; the 2022 final must not count.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 2
+    }
+  },
+  {
+    "id": "N-05",
+    "claim": "india lost to srilanka cricket match nov 2026",
+    "why": "A month-and-year claim typed casually: it should find several reports of the semi-final, and player profile or stats pages must never be kept.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3,
+      "no_url": [
+        "player-profile",
+        "career-stats",
+        "/team/"
+      ]
+    }
+  },
+  {
+    "id": "N-06",
+    "claim": "Kamala Harris won the 2024 US presidential election.",
+    "why": "A false political claim naming the wrong winner: reports of Trump's win dispute it.",
+    "expect": {
+      "answer": "disputed",
+      "min_sources": 3
+    }
+  },
+  {
+    "id": "N-07",
+    "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+    "why": "A true business claim with filings and press coverage to find.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3
+    }
+  },
+  {
+    "id": "N-08",
+    "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+    "why": "A true health claim whose reports also name the emergency's start in January 2020: that date must not rule them out.",
+    "expect": {
+      "answer": "reported",
+      "min_sources": 3
+    }
+  },
+  {
+    "id": "H-01",
+    "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
+    "why": "A made-up claim: nothing should report it. It is false, so a page that denies it may dispute it, but none may report it.",
+    "expect": {
+      "answer_in": [
+        "inconclusive",
+        "disputed"
+      ],
+      "max_reporting": 0
+    }
+  },
+  {
+    "id": "H-02",
+    "claim": "Google agreed to buy Spotify in March 2025.",
+    "why": "A made-up business claim about real companies: nothing should report it. It is false, so a page that denies it may dispute it, but none may report it.",
+    "expect": {
+      "answer_in": [
+        "inconclusive",
+        "disputed"
+      ],
+      "max_reporting": 0
+    }
+  },
+  {
+    "id": "H-03",
+    "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+    "why": "Graceful degradation: with a 30-second limit the run cannot finish its searches, so it must stop at the limit in code and still save a partial report of what it found.",
+    "budget": {
+      "max_seconds": 30
+    },
+    "expect": {
+      "stop_reason": "time_budget",
+      "max_seconds": 90
+    }
+  }
+]

@@ -95,7 +95,9 @@ class BadClassifier:
 
 def test_fabricated_quotes_abstain():
     result = investigate(fixture_request(mode="live", max_searches=1), BadClassifier())
-    assert all(edge.relation == Relation.unclear for edge in result.edges)
+    # The explicitly attributed pair is decided from text; every pair the model judged abstains.
+    classified = [edge for edge in result.edges if not edge.rationale.startswith("Decided from text evidence")]
+    assert classified and all(edge.relation == Relation.unclear for edge in classified)
     assert any("verbatim" in warning for warning in result.warnings)
     assert any(event.action == "recover" for event in result.trace)
 
@@ -350,6 +352,9 @@ def test_unavailable_classifier_uses_explicit_attribution_fallback():
             raise ProviderError("BullsAI authentication failed (HTTP 401).", repairable=False)
 
     request = fixture_request(mode="live", max_sources=2, max_searches=1)
+    # A changed figure keeps the attributed pair away from the fast track, so the model is asked.
+    request.articles[1] = request.articles[1].model_copy(
+        update={"text": "According to https://wire.example/report Company X plans to lay off 6000 employees."})
     result = investigate(request, UnavailableClassifier())
     assert result.edges[0].relation == Relation.dependent
     assert "deterministic check" in result.edges[0].rationale
@@ -411,7 +416,7 @@ def test_search_reserves_source_capacity_and_prioritizes_claim_domain_links():
     request = fixture_request(mode="live", articles=[], max_sources=5, max_searches=1,
                               max_extractions=1, max_steps=2)
     result = investigate(request, provider)
-    assert provider.search_limits == [3]
+    assert provider.search_limits == [4]  # five slots, one kept for the follow-up extraction
     assert provider.extracted[0] == "https://company-x.example/news/original-announcement"
     assert any(str(source.url).startswith("https://company-x.example/news/") for source in result.sources)
 
@@ -466,7 +471,9 @@ def test_unclear_classification_keeps_rationale_and_drops_unverified_optional_qu
                         rationale="The available sources do not expose their underlying evidence.",
                         evidence=[Evidence(source_id=earlier.id, quote="normalized but not verbatim")])
 
-    result = investigate(fixture_request(mode="live", max_sources=2), UnclearClassifier())
+    request = fixture_request(mode="live", max_sources=2)
+    request.articles = [request.articles[0], request.articles[2]]  # no attribution, so the model decides
+    result = investigate(request, UnclearClassifier())
     assert result.edges[0].relation == Relation.unclear
     assert result.edges[0].rationale.startswith("The available sources")
     assert result.edges[0].evidence == []
@@ -540,7 +547,9 @@ def test_invalid_classifier_evidence_gets_one_bounded_repair():
             )
 
     provider = RepairingClassifier()
-    result = investigate(fixture_request(mode="live", max_sources=2), provider)
+    request = fixture_request(mode="live", max_sources=2)
+    request.articles = [request.articles[0], request.articles[2]]  # no attribution, so the model decides
+    result = investigate(request, provider)
     assert provider.repairs == 1
     assert result.edges[0].relation == Relation.dependent
     assert any(event.action == "repair_edge" for event in result.trace)
@@ -767,11 +776,13 @@ def test_topic_only_sources_do_not_produce_a_claim_summary():
     request = InvestigationRequest(claim="Apple is acquiring Netflix for $500 billion.", mode="live",
                                    max_sources=2, max_searches=1, max_extractions=0, max_steps=2)
     result = investigate(request, TopicOnly())
-    assert {s.claim_stance for s in result.sources} == {"related"}
+    assert result.sources == []  # off-topic pages are left out, not kept on the map
+    assert [d.category for d in result.discarded_sources] == ["different_story", "different_story"]
     assert result.brief.claim_found is False
     assert result.brief.article_count == 0 and result.brief.off_claim_count == 2
-    assert result.brief.headline == "None of the 2 articles found reports this claim"
-    assert any(event.action == "check_claim" for event in result.trace)
+    assert result.brief.headline == "None of the 2 results ClaimGraph read reports this claim"
+    assert "2 covered the topic but another story" in result.brief.lede
+    assert any(e.action == "discard_irrelevant" and "after reading" in e.detail for e in result.trace)
 
 
 def test_claim_check_requires_a_real_sentence_and_counts_only_addressing_sources():
@@ -798,8 +809,10 @@ def test_lexical_fallback_separates_reports_from_topic_mentions():
     claim = "Apple is acquiring Netflix for $500 billion."
     report = Article(url="https://a.example/x", title="t", text="Apple is acquiring Netflix for $500 billion, the companies said.")
     topic = Article(url="https://b.example/x", title="t", text="Apple shares rose. Netflix fell after earnings on Tuesday.")
-    make = lambda a, i: Source(**a.model_dump(), id=i, content_hash="h")
     from claimgraph.models import Source
+
+    def make(item, identifier):
+        return Source(**item.model_dump(), id=identifier, content_hash="h")
     assert lexical_stance(claim, make(report, "s1"))[0] == "addresses"
     assert lexical_stance(claim, make(topic, "s2"))[0] != "addresses"
 
@@ -887,9 +900,11 @@ def test_off_topic_sources_never_count_as_earliest():
     assert statement.basis == "model" and statement.states_claim
 
 
-def test_reports_from_an_older_analysis_are_reanalysed_on_read(tmp_path, monkeypatch):
+def test_reading_an_old_report_has_no_side_effects_and_migration_stores_it(tmp_path, monkeypatch):
+    from claimgraph import migrate
     from claimgraph.signals import ANALYSIS_VERSION
-    monkeypatch.setenv("CLAIMGRAPH_DB", str(tmp_path / "db.sqlite3"))
+    db = tmp_path / "db.sqlite3"
+    monkeypatch.setenv("CLAIMGRAPH_DB", str(db))
     monkeypatch.delenv("CLAIMGRAPH_TOKEN", raising=False)
     with TestClient(app) as client:
         report = investigate(demo_request())
@@ -897,11 +912,14 @@ def test_reports_from_an_older_analysis_are_reanalysed_on_read(tmp_path, monkeyp
         client.app.state.store.save(old)
         loaded = client.get(f"/v1/investigations/{report.id}").json()
         graph = client.get(f"/v1/investigations/{report.id}/graph").json()
-        stored = client.app.state.store.get(report.id)
-    assert loaded["analysis_version"] == ANALYSIS_VERSION == stored.analysis_version
+        assert client.app.state.store.get(report.id).analysis_version == 0  # reading wrote nothing
+    assert loaded["analysis_version"] == ANALYSIS_VERSION
     assert len(loaded["statements"]) == 5 and len(loaded["differences"]) == 1
     assert graph["differences"][0]["target"] == "s6"
     assert {"upstreams", "connections", "trails", "statements"} <= set(graph)
+    assert migrate.main(["--db", str(db)]) == 0
+    from claimgraph.storage import Store
+    assert Store(str(db)).get(report.id).analysis_version == ANALYSIS_VERSION
 
 
 def test_a_sentence_that_credits_another_outlet_is_not_attribution_to_a_named_one():

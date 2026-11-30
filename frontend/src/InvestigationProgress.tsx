@@ -7,9 +7,9 @@ import type { InvestigationJob, Relation } from "./types";
 const stages = [
   { key: "plan", label: "Plan", actions: ["plan", "plan_action"] },
   { key: "retrieve", label: "Retrieve", actions: ["search", "extract"] },
-  { key: "inspect", label: "Inspect", actions: ["inspect", "discard_irrelevant", "deduplicate"] },
-  { key: "compare", label: "Compare", actions: ["compare", "repair_edge", "validate_edge", "fallback_edge", "recover"] },
-  { key: "finalize", label: "Finalize", actions: ["check_claim", "stop"] },
+  { key: "inspect", label: "Inspect", actions: ["inspect", "discard_irrelevant", "deduplicate", "check_claim"] },
+  { key: "compare", label: "Compare", actions: ["compare", "repair_edge", "validate_edge", "fallback_edge", "fast_track_edge", "recover"] },
+  { key: "finalize", label: "Finalize", actions: ["stop"] },
 ];
 
 const relationLabels: Record<Relation, string> = {
@@ -41,8 +41,9 @@ function stageMessage(job: InvestigationJob) {
     repair_edge: "Repairing evidence quotations",
     validate_edge: "Verifying a relationship",
     fallback_edge: "Recording an unresolved comparison without another provider call",
+    fast_track_edge: "Deciding a pair from the text itself",
     recover: "Preserving uncertainty safely",
-    check_claim: "Checking which sources address the claim itself",
+    check_claim: "Reading each source to see whether it addresses the claim",
     stop: "Building the final report",
   };
   return messages[action] || "Following the evidence trail";
@@ -52,10 +53,12 @@ function shortTitle(title: string, limit = 72) {
   return title.length > limit ? `${title.slice(0, limit - 1)}…` : title;
 }
 
-export function InvestigationProgress({ job, elapsed, sourceLimit }: {
+export function InvestigationProgress({ job, elapsed, sourceLimit, onCancel, cancelling }: {
   job: InvestigationJob | null;
   elapsed: number;
   sourceLimit: number;
+  onCancel?: () => void;
+  cancelling?: boolean;
 }) {
   const stageIndex = job ? currentStageIndex(job) : 0;
   const sources = job?.sources || [];
@@ -69,8 +72,16 @@ export function InvestigationProgress({ job, elapsed, sourceLimit }: {
           <div className="eyebrow"><LoaderCircle className="spin" size={14} /> Live investigation · {elapsed}s</div>
           <h2>{job ? stageMessage(job) : "Starting the evidence trail"}</h2>
           <p>The graph grows as relevant full-text sources and verified relationships arrive.</p>
+          {(job?.resumed ?? 0) > 0 && <p className="progress-note">The server restarted, so this run started again from the beginning.</p>}
         </div>
-        <div className="progress-count"><b>{sources.length}</b><span>of {sourceLimit}<br />source slots</span></div>
+        <div className="progress-side">
+          <div className="progress-count"><b>{sources.filter((source) => source.claim_stance !== "related" && source.claim_stance !== "unrelated").length}</b><span>of {sourceLimit}<br />source slots</span></div>
+          {onCancel && (
+            <button type="button" className="btn secondary stop-btn" onClick={onCancel} disabled={cancelling}>
+              {cancelling ? "Stopping after this step…" : "Stop and keep what's found"}
+            </button>
+          )}
+        </div>
       </header>
 
       <ol className="stage-rail" aria-label="Investigation stages">
@@ -97,8 +108,9 @@ export function InvestigationProgress({ job, elapsed, sourceLimit }: {
           ) : (
             <div className="live-source-list">
               {sources.map((source, index) => (
-                <article key={source.id} className="live-source-card" style={{ "--arrival": `${Math.min(index, 6) * 45}ms` } as CSSProperties}>
-                  <div><span>{source.id}</span><small>{source.source_kind}</small></div>
+                <article key={source.id} className={`live-source-card ${source.claim_stance === "related" || source.claim_stance === "unrelated" ? "off" : ""}`}
+                  style={{ "--arrival": `${Math.min(index, 6) * 45}ms` } as CSSProperties}>
+                  <div><span>{source.id}</span><small>{source.claim_stance === "related" || source.claim_stance === "unrelated" ? "not about the claim" : source.source_kind}</small></div>
                   <b>{shortTitle(source.title)}</b>
                   <p>{source.published_at ? new Date(source.published_at).toLocaleDateString() : "Date not established"}</p>
                 </article>

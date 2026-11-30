@@ -1,0 +1,118 @@
+{
+  "what": "Held-out claims (evaluation/heldout_checks.json), expectations written 2026-11-29 before any run; no code changed to fit them.",
+  "valid_runs": 2,
+  "passed": 2,
+  "status": "NOT MEASURED YET: 8 of 10 claims could not run because Tavily search was refused (HTTP 432, plan credits used up). HO-07 stopped after 10 s with no search results and is counted as void too. Rerun with python -m claimgraph.evaluate --live-check evaluation/heldout_checks.json once search credits are available.",
+  "runs": [
+    {
+      "id": "HO-01",
+      "claim": "The Kansas City Chiefs won Super Bowl LVIII in February 2024.",
+      "status": "valid",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 49,
+      "kept": 5,
+      "model_calls": 19
+    },
+    {
+      "id": "HO-02",
+      "claim": "Novak Djokovic won the men's singles title at Wimbledon in July 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 13,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-03",
+      "claim": "The European Central Bank raised interest rates in June 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 11,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-04",
+      "claim": "Boeing CEO Dave Calhoun announced in March 2024 that he would step down.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 9,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-05",
+      "claim": "Nvidia became the world's most valuable company in June 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 12,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-06",
+      "claim": "Taylor Swift's Eras Tour concerts in Vienna were cancelled in August 2024.",
+      "status": "valid",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 67,
+      "kept": 7,
+      "model_calls": 33
+    },
+    {
+      "id": "HO-07",
+      "claim": "Amazon agreed to buy Pinterest for 40 billion dollars in 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "search_budget",
+      "seconds": 10,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-08",
+      "claim": "India won the ICC Men's T20 World Cup in June 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 10,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-09",
+      "claim": "Joe Biden withdrew from the 2024 US presidential race in July 2024.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 11,
+      "kept": 0,
+      "model_calls": 5
+    },
+    {
+      "id": "HO-10",
+      "claim": "Lionel Messi joined the Saudi club Al-Hilal in 2023.",
+      "status": "void",
+      "passed": null,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 11,
+      "kept": 0,
+      "model_calls": 5
+    }
+  ]
+}

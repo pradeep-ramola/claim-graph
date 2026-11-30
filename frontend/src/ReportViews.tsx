@@ -1,7 +1,10 @@
 import { ArrowUpRight, CircleAlert, CircleCheck, CircleDot, Info, Link2, Quote, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { GLink, GNode, describeLink, distinctName, figureChange, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
-import type { BriefPoint, Report } from "./types";
+import { GLink, GNode, describeLink, distinctName, figureChange, hostOf, linkMeta, publisherOf, readable, trailColors } from "./graphModel";
+import type {
+  BriefPoint, ClaimPosition, ClaimReview, ClaimReviewAbout, DiscardedSource, Report, Review, ReviewVerdict,
+} from "./types";
 
 const toneIcon: Record<BriefPoint["tone"], ReactNode> = {
   alert: <CircleAlert size={16} />, warn: <TriangleAlert size={16} />, good: <CircleCheck size={16} />,
@@ -13,6 +16,102 @@ export function dateNote(basis: string | null | undefined) {
     metadata: " (from the page's publish-date tag)", url: " (read from the URL)", text: " (read from the byline)",
     provider: " (from the search index)", supplied: "",
   } as Record<string, string>)[basis || ""] ?? "";
+}
+
+const leftOutGroups: Array<[NonNullable<DiscardedSource["category"]> | "other", string]> = [
+  ["earlier_occasion", "About an earlier occasion"],
+  ["different_story", "Another story on the same topic"],
+  ["off_topic", "Not about the claim"],
+  ["not_an_article", "Profile, stats or listing pages"],
+  ["unreadable", "Could not be read (blocked or needs a browser)"],
+  ["other", "Other results"],
+];
+
+/** Results that were read but kept off the map, grouped by why, each with its reason. */
+export type ClaimReviewHandler = (url: string, about: ClaimReviewAbout, position: ClaimPosition | null) => Promise<void>;
+
+export const positionText: Record<ClaimPosition, string> = {
+  supports: "Reports the claim", disputes: "Disputes the claim", neutral: "Mentions the claim without confirming it",
+};
+
+const claimChoices: Array<[string, ClaimReviewAbout, ClaimPosition | null]> = [
+  ["Reports the claim", "yes", "supports"], ["Disputes it", "yes", "disputes"], ["Only mentions it", "yes", "neutral"],
+  ["Not about the claim", "no", null], ["Not sure", "unsure", null],
+];
+
+function claimReviewLabel(review: ClaimReview) {
+  return claimChoices.find(([, about, position]) => about === review.about && position === (review.position ?? null))?.[0]
+    ?? review.about;
+}
+
+/** Ask a reader what a page really does with the claim; answers are kept apart from the report. */
+export function ClaimReviewBox({ url, reviews, onReview, compact = false }: {
+  url: string; reviews: ClaimReview[]; onReview: ClaimReviewHandler; compact?: boolean;
+}) {
+  const [state, setState] = useState<"closed" | "open" | "saving" | "saved">(compact ? "closed" : "open");
+  const mine = reviews.filter((item) => item.url === url);
+  const last = mine[mine.length - 1];
+
+  async function send(about: ClaimReviewAbout, position: ClaimPosition | null) {
+    setState("saving");
+    try {
+      await onReview(url, about, position);
+      setState(compact ? "closed" : "saved");
+    } catch {
+      setState("open");
+    }
+  }
+
+  if (state === "closed") {
+    return (
+      <button type="button" className="link-button" onClick={() => setState("open")}>
+        {last ? `You marked it: ${claimReviewLabel(last).toLowerCase()}. Change` : "Should it have been kept?"}
+      </button>
+    );
+  }
+  return (
+    <section className={`review-box claim-review${compact ? " compact" : ""}`}>
+      {!compact && <h4>Is the claim check right?</h4>}
+      {!compact && last && <p className="review-count">You marked it: {claimReviewLabel(last).toLowerCase()}.</p>}
+      <div className="review-actions">
+        {claimChoices.map(([text, about, position]) => (
+          <button key={text} type="button" disabled={state === "saving"}
+            className={last && last.about === about && (last.position ?? null) === position ? "chosen" : undefined}
+            onClick={() => void send(about, position)}>{text}</button>
+        ))}
+        {state === "saved" && <span className="saved">Saved, thank you.</span>}
+      </div>
+      {!compact && <p className="review-help">Corrections never change the report. They are kept to measure how often the claim check is right.</p>}
+    </section>
+  );
+}
+
+export function LeftOutList({ discarded, reviews, onReview }: {
+  discarded: DiscardedSource[]; reviews?: ClaimReview[]; onReview?: ClaimReviewHandler;
+}) {
+  return (
+    <div className="left-out">
+      {leftOutGroups.map(([key, title]) => {
+        const items = discarded.filter((item) => (item.category || "other") === key);
+        if (!items.length) return null;
+        return (
+          <section key={key}>
+            <h4>{title} <em>{items.length}</em></h4>
+            <ul>
+              {items.map((item) => (
+                <li key={item.url}>
+                  <a href={item.url} target="_blank" rel="noreferrer">{readable(item.title) || hostOf(item.url)}</a>
+                  <small>{hostOf(item.url)}</small>
+                  <p>{item.reason}</p>
+                  {onReview && <ClaimReviewBox url={item.url} reviews={reviews || []} onReview={onReview} compact />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 export function formatDay(value: string | null | undefined) {
@@ -169,7 +268,12 @@ export function Timeline({ report, nodes, links, onSelectNode }: {
       {undated.length > 0 && (
         <div className="undated">
           <span>No date stated</span>
-          {undated.map((node) => <button key={node.id} type="button" onClick={() => onSelectNode(node.id)}>{node.publisher}</button>)}
+          {undated.map((node) => (
+            <button key={node.id} type="button" onClick={() => onSelectNode(node.id)}
+              title={node.archivedBy ? `First archived ${formatDay(node.archivedBy)}; the page may have changed since` : undefined}>
+              {node.publisher}{node.archivedBy ? ` · first archived ${formatDay(node.archivedBy)}` : ""}
+            </button>
+          ))}
         </div>
       )}
       {report.earliest_available && <p className="timeline-note">Earliest dated means earliest within what was retrieved, not the first report anywhere.</p>}
@@ -192,7 +296,70 @@ function Quotes({ report, quotes }: { report: Report; quotes: { source_id: strin
   );
 }
 
-export function LinkDetail({ report, link }: { report: Report; link: GLink }) {
+type ReviewHandler = (link: GLink, verdict: ReviewVerdict, label?: string | null, note?: string) => Promise<void>;
+
+const reviewChoices: [string, string][] = [
+  ["dependent", "One reuses the other"], ["independent", "Independent accounts"], ["update", "One updates the other"],
+  ["contradiction", "They contradict"], ["unclear", "Cannot tell"], ["no_link", "No link at all"],
+];
+
+/** Ask a reader to confirm or correct one link; answers are stored apart from the report. */
+function ReviewBox({ link, reviews, onReview }: { link: GLink; reviews: Review[]; onReview: ReviewHandler }) {
+  const [mode, setMode] = useState<"idle" | "wrong" | "saving" | "saved">("idle");
+  const [label, setLabel] = useState("unclear");
+  const [note, setNote] = useState("");
+  const mine = reviews.filter((item) => (item.source === link.from && item.target === link.to)
+    || (item.source === link.to && item.target === link.from));
+  const count = (verdict: ReviewVerdict) => mine.filter((item) => item.verdict === verdict).length;
+
+  async function send(verdict: ReviewVerdict, withLabel: boolean) {
+    setMode("saving");
+    try {
+      await onReview(link, verdict, withLabel ? label : null, note.trim() || undefined);
+      setNote("");
+      setMode("saved");
+    } catch {
+      setMode("idle");
+    }
+  }
+
+  return (
+    <section className="review-box">
+      <h4>Is this link right?</h4>
+      {mine.length > 0 && (
+        <p className="review-count">{mine.length} review{mine.length === 1 ? "" : "s"}: {count("correct")} right, {count("incorrect")} wrong, {count("unsure")} unsure</p>
+      )}
+      {mode === "wrong" ? (
+        <div className="review-form">
+          <label>What is it instead?
+            <select value={label} onChange={(event) => setLabel(event.target.value)}>
+              {reviewChoices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </label>
+          <label>Note <span>optional</span>
+            <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="What the articles really show" />
+          </label>
+          <div className="review-actions">
+            <button type="button" onClick={() => void send("incorrect", true)}>Save review</button>
+            <button type="button" className="plain" onClick={() => setMode("idle")}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <div className="review-actions">
+          <button type="button" disabled={mode === "saving"} onClick={() => void send("correct", false)}>Looks right</button>
+          <button type="button" disabled={mode === "saving"} onClick={() => setMode("wrong")}>Looks wrong</button>
+          <button type="button" disabled={mode === "saving"} onClick={() => void send("unsure", false)}>Not sure</button>
+          {mode === "saved" && <span className="saved">Saved, thank you.</span>}
+        </div>
+      )}
+      <p className="review-help">Reviews never change the report. They are kept as labels for measuring accuracy.</p>
+    </section>
+  );
+}
+
+export function LinkDetail({ report, link, reviews, onReview }: {
+  report: Report; link: GLink; reviews?: Review[]; onReview?: ReviewHandler;
+}) {
   const meta = linkMeta[link.style];
   return (
     <article className="detail">
@@ -219,12 +386,14 @@ export function LinkDetail({ report, link }: { report: Report; link: GLink }) {
           {edge.evidence.length > 0 && <Quotes report={report} quotes={edge.evidence} />}
         </section>
       ))}
+      {onReview && <ReviewBox key={link.id} link={link} reviews={reviews || []} onReview={onReview} />}
     </article>
   );
 }
 
-export function NodeDetail({ report, node, links, onSelectLink }: {
+export function NodeDetail({ report, node, links, onSelectLink, claimReviews, onClaimReview }: {
   report: Report; node: GNode; links: GLink[]; onSelectLink: (id: string) => void;
+  claimReviews?: ClaimReview[]; onClaimReview?: ClaimReviewHandler;
 }) {
   const source = report.sources.find((item) => item.id === node.id);
   const statement = report.statements?.find((item) => item.source_id === node.id);
@@ -234,8 +403,9 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
       <span className="style-pill neutral">{node.kind === "upstream" ? `${node.title} · not retrieved` : source?.source_kind || "source"}{report.earliest_available === node.id ? " · earliest dated" : ""}</span>
       <h3>{node.kind === "upstream" ? node.publisher : node.title}</h3>
       {source?.claim_stance && (
-        <div className={`stance stance-${source.claim_stance}`}>
-          <b>{source.claim_stance === "addresses" ? "Addresses the claim" : source.claim_stance === "related" ? "Same topic, different story" : "Unrelated to the claim"}</b>
+        <div className={`stance stance-${source.claim_stance}${source.claim_position ? ` position-${source.claim_position}` : ""}`}>
+          <b>{source.claim_stance === "addresses" ? (source.claim_position ? positionText[source.claim_position] : "Addresses the claim")
+            : source.claim_stance === "related" ? "Same topic, different story" : "Unrelated to the claim"}</b>
           <span>{source.stance_basis === "model" ? "Judged by reading the article" : "Judged by word overlap"}</span>
           {source.claim_quote && <blockquote><mark>{readable(source.claim_quote)}</mark></blockquote>}
         </div>
@@ -250,7 +420,9 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
       {source && (
         <dl className="facts">
           <div><dt>Publisher</dt><dd>{node.publisher}</dd></div>
-          <div><dt>Published</dt><dd>{formatDay(source.published_at)}{dateNote(source.date_basis)}</dd></div>
+          <div><dt>Published</dt><dd>{!source.published_at && source.archived_by
+            ? `No date stated. First archived ${formatDay(source.archived_by)}; the page may have changed since.`
+            : `${formatDay(source.published_at)}${dateNote(source.date_basis)}`}</dd></div>
           <div><dt>Claim match</dt><dd>{Math.round(source.relevance_score * 100)}%</dd></div>
           <div><dt>Author</dt><dd>{source.author || "Not stated"}</dd></div>
         </dl>
@@ -270,6 +442,7 @@ export function NodeDetail({ report, node, links, onSelectLink }: {
         })}
       </ul>
       {node.url && <a className="out-link" href={node.url} target="_blank" rel="noreferrer">{node.kind === "upstream" ? <Link2 size={15} /> : null}Open {node.kind === "upstream" ? "cited page" : "original article"} <ArrowUpRight size={15} /></a>}
+      {source && onClaimReview && <ClaimReviewBox key={source.url} url={source.url} reviews={claimReviews || []} onReview={onClaimReview} />}
     </article>
   );
 }

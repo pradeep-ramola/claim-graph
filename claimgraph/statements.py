@@ -12,7 +12,7 @@ A difference is an observation, not a verdict. It may be an update, a
 correction, or an error; deciding which still needs the classifier or a human.
 """
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from .models import ClaimDifference, ClaimStatement, Evidence, Figure, Source
 
@@ -56,6 +56,22 @@ ABBREVIATION = re.compile(
     r"Col|Inc|Corp|Co|Ltd|No|vs|etc|approx|a\.m|p\.m)\.)$"
 )
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])[\"'”’)\]]*\s+|\n+")
+MONTH_NUMBER = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+_MONTH = r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
+DATE_MDY = re.compile(_MONTH + r"\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+((?:19|20)\d{2})\b)?")
+DATE_DMY = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+" + _MONTH + r",?\s+((?:19|20)\d{2})\b")
+DATE_WINDOW_DAYS = 7  # dates further from the baseline usually describe a different event
+HEDGE = re.compile(
+    r"\b(reportedly|allegedly|purportedly|apparently|rumou?red|unconfirmed|unverified|"
+    r"(?:is|are|was|were) (?:said|believed|thought|understood) to|appears? to|seems? to)\b", re.I)
+MODAL_HEDGE = re.compile(r"\b(may|might|could)\s+(?:have\s+)?[a-z]{3,}")
+ACCORDING = re.compile(r"\baccording to\s+((?:the |a |an )?[^,.;:()\[\]\n]{2,80}?)(?=\s*[,.;:()]|\s+(?:which|who|that)\b|$)",
+                       re.I)
+SAID = re.compile(r",\s*((?:[A-Za-z][\w'’.-]*\s+){0,7}?[A-Za-z][\w'’.-]*)\s+(?:said|says|told|reported|confirmed|announced)\b")
+ANONYMOUS = re.compile(
+    r"\b(?:people|person|sources?|officials?|insiders?|individuals?)\b[^.]{0,40}\b(?:familiar|knowledge|anonymity|"
+    r"briefed|close to|not authori[sz]ed)\b|\banonymous(?:ly)?\b|^(?:a |two |three |several )?sources?\b", re.I)
 MAX_QUOTE = 700
 STATES_CLAIM = 0.75     # share of claim terms a sentence needs to count as stating the claim
 CLOSEST_SENTENCE = 0.5  # below this, no sentence is shown for the source
@@ -152,6 +168,47 @@ def figures(text: str) -> list[Figure]:
     return found
 
 
+def dates(text: str, default_year: int | None = None) -> list[Figure]:
+    """Full calendar dates ("March 18, 2024", "14 January 2026", "Jan 14" with a known year) as figures."""
+    found: list[Figure] = []
+    for match in DATE_MDY.finditer(text):
+        year = int(match[3]) if match[3] else default_year
+        month, day = MONTH_NUMBER[match[1][:3].lower()], int(match[2])
+        if year:
+            try:
+                found.append(Figure(text=match.group(0).rstrip(".,"), value=date(year, month, day).toordinal(), unit="date"))
+            except ValueError:
+                pass
+    for match in DATE_DMY.finditer(text):
+        try:
+            value = date(int(match[3]), MONTH_NUMBER[match[2][:3].lower()], int(match[1])).toordinal()
+        except ValueError:
+            continue
+        found.append(Figure(text=match.group(0).rstrip(".,"), value=value, unit="date"))
+    return found
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("**", "")
+
+
+def certainty(text: str) -> tuple[str, str | None]:
+    """("hedged", the hedge) when the sentence presents the claim as uncertain, else ("definite", None)."""
+    plain = _plain(text)
+    match = HEDGE.search(plain) or MODAL_HEDGE.search(plain)
+    return ("hedged", match.group(0)) if match else ("definite", None)
+
+
+def attribution(text: str) -> tuple[str | None, bool]:
+    """Who the sentence credits, and whether that source is unnamed."""
+    plain = _plain(text)
+    match = ACCORDING.search(plain) or SAID.search(plain)
+    if not match:
+        return None, False
+    who = " ".join(match.group(1).split()).strip(" '\"“”")
+    return (who[:120] or None), bool(ANONYMOUS.search(who))
+
+
 def sentences(text: str):
     """Yield (start, sentence) pairs; each sentence is an exact substring of text."""
     start = 0
@@ -196,12 +253,21 @@ def extract_statement(claim: str, source: Source) -> ClaimStatement | None:
     anchors = {_stem(t) for t in _claim_terms(claim)}
     if not anchors:
         return None
+    claim_dates = dates(claim)
+    year = date.fromordinal(int(claim_dates[0].value)).year if claim_dates else (
+        source.published_at.year if source.published_at else None)
+
+    def statement(quote: str, basis: str, score: float, states: bool) -> ClaimStatement:
+        sure, hedge = certainty(quote)
+        who, anonymous = attribution(quote)
+        return ClaimStatement(source_id=source.id, quote=quote, basis=basis, coverage=round(score, 3),
+                              states_claim=states, figures=figures(quote) + dates(quote, year),
+                              certainty=sure, hedge=hedge, attributed_to=who, anonymous=anonymous)
+
     if source.stance_basis == "model" and source.claim_stance == "addresses" and source.claim_quote \
             and source.claim_quote in source.text:
         quote = source.claim_quote[:MAX_QUOTE]
-        return ClaimStatement(source_id=source.id, quote=quote, basis="model",
-                              coverage=round(_coverage(quote, anchors), 3), states_claim=True,
-                              figures=figures(quote))
+        return statement(quote, "model", _coverage(quote, anchors), True)
     best: tuple[float, float, str] | None = None
     for _, sentence in sentences(source.text[:30000]):
         quote = _clean_quote(sentence)
@@ -215,8 +281,7 @@ def extract_statement(claim: str, source: Source) -> ClaimStatement | None:
     if best is None or best[1] < CLOSEST_SENTENCE:
         return None
     _, score, quote = best
-    return ClaimStatement(source_id=source.id, quote=quote, basis="lexical", coverage=round(score, 3),
-                          states_claim=score >= STATES_CLAIM, figures=figures(quote))
+    return statement(quote, "lexical", score, score >= STATES_CLAIM)
 
 
 def build_statements(claim: str, sources: list[Source]) -> list[ClaimStatement]:
@@ -240,7 +305,7 @@ def compare_statements(claim: str, sources: list[Source],
     by_id = {s.id: s for s in sources}
     core = _core_terms(claim)
     claim_figures: dict[str, Figure] = {}
-    for figure in figures(claim):
+    for figure in figures(claim) + dates(claim):
         claim_figures.setdefault(figure.unit, figure)
 
     def comparable(statement: ClaimStatement) -> bool:
@@ -268,6 +333,12 @@ def compare_statements(claim: str, sources: list[Source],
         if not stated:
             continue
         baseline = claim_figures[unit].value if unit in claim_figures else stated[0][1][0].value
+        if unit == "date":
+            # A date weeks away from the claim's date usually describes another event.
+            stated = [(s, [f for f in fs if abs(f.value - baseline) <= DATE_WINDOW_DAYS]) for s, fs in stated]
+            stated = [(s, fs) for s, fs in stated if fs]
+            if not stated:
+                continue
         agreeing, differing = [], []
         for statement, same_unit in stated:
             match = next((f for f in same_unit if f.value == baseline), None)
@@ -295,12 +366,18 @@ def compare_statements(claim: str, sources: list[Source],
     differences = []
     for (base_id, other_id), entry in pairs.items():
         base, other = by_id[base_id], by_id[other_id]
-        changes = "; ".join(f"{a} → {b}" for a, b in zip(entry["base_figures"], entry["other_figures"]))
+        changes = "; ".join(f"{a} → {b}" for a, b in zip(entry["base_figures"], entry["other_figures"], strict=False))
+        detail = f"States the claim with different figures: {changes}."
+        base_dates = [f.value for f in entry["base"].figures if f.unit == "date"]
+        other_dates = [f.value for f in entry["other"].figures if f.unit == "date"]
+        if "date" in entry["units"] and base_dates and other_dates and min(
+                abs(a - b) for a in base_dates for b in other_dates) == 1:
+            detail += " Dates one day apart can come from time zones."
         differences.append(ClaimDifference(
             source=base_id, target=other_id,
             directed=bool(base.published_at and other.published_at and base.published_at <= other.published_at),
             units=entry["units"], source_figures=entry["base_figures"], target_figures=entry["other_figures"],
-            detail=f"States the claim with different figures: {changes}.",
+            detail=detail,
             evidence=[Evidence(source_id=base_id, quote=entry["base"].quote),
                       Evidence(source_id=other_id, quote=entry["other"].quote)],
         ))

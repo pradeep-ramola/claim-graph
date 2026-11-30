@@ -18,12 +18,21 @@ export interface Source extends Article {
   claim_stance?: "addresses" | "related" | "unrelated" | null;
   claim_quote?: string | null;
   stance_basis?: "model" | "lexical" | null;
+  /** For a source about the claim: does its own account report the claim, dispute it, or only mention it? */
+  claim_position?: ClaimPosition | null;
+  /** First Internet Archive capture of an undated page. Context only: the page may have changed since. */
+  archived_by?: string | null;
 }
 
 export interface DiscardedSource {
   url: string;
   title: string;
   reason: string;
+  /** Why it was left out; older reports have none. */
+  category?: "off_topic" | "different_story" | "earlier_occasion" | "not_an_article" | "unreadable" | null;
+  published_at?: string | null;
+  /** The page as it was read, kept so a correction can be re-checked. */
+  text?: string | null;
 }
 
 export interface Finding {
@@ -112,6 +121,10 @@ export interface ClaimStatement {
   states_claim: boolean;
   figures: Figure[];
   differs_from_claim: string[];
+  certainty?: "definite" | "hedged";
+  hedge?: string | null;
+  attributed_to?: string | null;
+  anonymous?: boolean;
 }
 
 /** Two sources state the claim with different figures for the same quantity. */
@@ -172,6 +185,8 @@ export interface Report {
   answer: ClaimAnswer;
   finding: Finding;
   discarded_sources: DiscardedSource[];
+  /** The claim as model steps read it, when that differs from the wording typed. */
+  checked_claim?: string | null;
   connections: Connection[];
   upstreams: Upstream[];
   trails: EvidenceTrail[];
@@ -179,6 +194,7 @@ export interface Report {
   statements?: ClaimStatement[];
   differences?: ClaimDifference[];
   analysis_version?: number;
+  usage?: Record<string, number>;
 }
 
 export interface InvestigationInput {
@@ -207,12 +223,15 @@ export interface ProgressSource {
   url: string;
   published_at: string | null;
   source_kind: Source["source_kind"];
+  claim_stance?: Source["claim_stance"];
 }
 
 export interface InvestigationJob {
   id: string;
   claim: string;
-  status: "queued" | "running" | "complete" | "failed";
+  status: "queued" | "running" | "complete" | "failed" | "cancelled";
+  cancel_requested?: boolean;
+  report_id?: string | null;
   created_at: string;
   updated_at: string;
   events: TraceEvent[];
@@ -220,6 +239,53 @@ export interface InvestigationJob {
   edges: Edge[];
   report: Report | null;
   error: string | null;
+  /** How many times the run started again because the server restarted. */
+  resumed?: number;
+}
+
+export type ReviewVerdict = "correct" | "incorrect" | "unsure";
+
+export interface Review {
+  id: number;
+  report_id: string;
+  source: string;
+  target: string;
+  verdict: ReviewVerdict;
+  label: Relation | "no_link" | null;
+  note: string;
+  reviewer: string;
+  created_at: string;
+}
+
+export type ClaimPosition = "supports" | "disputes" | "neutral";
+export type ClaimReviewAbout = "yes" | "no" | "unsure";
+
+/** A person's correction of the claim check for one kept or left-out page. */
+export interface ClaimReview {
+  id: number;
+  report_id: string;
+  url: string;
+  title: string;
+  claim: string;
+  about: ClaimReviewAbout;
+  position: ClaimPosition | null;
+  predicted_about: "yes" | "no";
+  predicted_position: ClaimPosition | null;
+  note: string;
+  reviewer: string;
+  created_at: string;
+}
+
+export interface ClaimPreview {
+  terms: string[];
+  date: string | null;
+  past_event: boolean;
+  /** The period whose coverage counts, such as "November 2026"; results about an earlier occasion are left out. */
+  period?: string | null;
+  figures: string[];
+  warnings: string[];
+  parts: string[];
+  previous: Array<{ id: string; created_at: string }>;
 }
 
 export interface ApiSettings {

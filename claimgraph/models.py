@@ -1,8 +1,9 @@
+import re
 from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 
 class Relation(str, Enum):
@@ -69,6 +70,16 @@ class InvestigationRequest(BaseModel):
     max_steps: int = Field(default=8, ge=1, le=20)
     max_seconds: int = Field(default=90, ge=5, le=180)
 
+    @field_validator("seed_urls")
+    @classmethod
+    def public_seed_urls(cls, urls):
+        """Hard limit: a seed link must be a public web page (see guards.seed_url_problem)."""
+        from .guards import seed_url_problem
+        for url in urls:
+            if problem := seed_url_problem(str(url)):
+                raise ValueError(f"Refused: the seed link {url} {problem}. ClaimGraph only reads public web pages.")
+        return urls
+
     @model_validator(mode="after")
     def offline_input(self):
         if self.mode == "offline" and not self.articles:
@@ -89,12 +100,26 @@ class Source(Article):
     claim_stance: Literal["addresses", "related", "unrelated"] | None = None
     claim_quote: str | None = None
     stance_basis: Literal["model", "lexical"] | None = None
+    # For a source that addresses the claim: whether its own account reports the claim as
+    # stated (supports), contradicts it (disputes), or only attributes or mentions it (neutral).
+    claim_position: Literal["supports", "disputes", "neutral"] | None = None
+    # First Internet Archive capture of an undated page. The page existed by
+    # then, so this is an upper bound on publication, never a publication date.
+    archived_by: datetime | None = None
 
 
 class DiscardedSource(BaseModel):
     url: HttpUrl
     title: str
     reason: str
+    # Why it was left out: off_topic (not about the claim), different_story (same topic, another
+    # story), earlier_occasion (about an event before the claimed one), not_an_article (a listing,
+    # profile or stats page), unreadable (the site blocked automated access or needs a browser).
+    # None on reports saved before categories existed.
+    category: Literal["off_topic", "different_story", "earlier_occasion", "not_an_article", "unreadable"] | None = None
+    published_at: datetime | None = None
+    # The page as it was read (capped), so a person's correction can be re-checked later.
+    text: str | None = Field(default=None, max_length=50000)
 
 
 class Finding(BaseModel):
@@ -216,6 +241,12 @@ class ClaimStatement(BaseModel):
     states_claim: bool = False
     figures: list[Figure] = Field(default_factory=list)
     differs_from_claim: list[str] = Field(default_factory=list)
+    # "hedged" when the sentence carries an epistemic hedge such as "reportedly" or "may".
+    certainty: Literal["definite", "hedged"] = "definite"
+    hedge: str | None = None
+    # Who the sentence itself credits ("according to ...", "..., officials said").
+    attributed_to: str | None = None
+    anonymous: bool = False
 
 
 class ClaimDifference(BaseModel):
@@ -264,21 +295,78 @@ class AgentAction(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     query: str | None = Field(default=None, max_length=400)
     urls: list[HttpUrl] = Field(default_factory=list, max_length=5)
+    # Extraction targets chosen by ID from the planner's allowed_links list.
+    link_ids: list[str] = Field(default_factory=list, max_length=5)
+    # Search only for coverage published before this date.
+    before: date | None = None
+    # Search only these sites, for example the outlet an article credits.
+    domains: list[str] = Field(default_factory=list, max_length=5)
+    # Other phrasings of the same search, run in the same round: the names as outlets write
+    # them, the event's name, or its outcome.
+    queries: list[str] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="before")
+    @classmethod
+    def empty_fields_are_not_given(cls, data):
+        """Planners often write null for an empty list and "" for an unset date; read both as not given."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for key in ("urls", "link_ids", "domains", "queries"):
+            if key in data:
+                value = data[key]
+                if value is None:
+                    data[key] = []
+                elif isinstance(value, list):
+                    data[key] = [item for item in value if not (isinstance(item, str) and not item.strip())]
+        for key in ("query", "before"):
+            if isinstance(data.get(key), str) and not data[key].strip():
+                data[key] = None
+        phrasings = data.get("queries")
+        if data.get("action") == "search" and not data.get("query") and isinstance(phrasings, list) and phrasings:
+            # Planners sometimes put every phrasing in queries and leave query out; the first one leads.
+            data["query"], data["queries"] = phrasings[0], phrasings[1:]
+        # An over-long reason or query is cut at a word, not rejected: rejecting it cost the run a step.
+        for key, limit in (("reason", 500), ("query", 400)):
+            if isinstance(data.get(key), str) and len(data[key]) > limit:
+                data[key] = data[key][:limit].rsplit(" ", 1)[0]
+        if isinstance(data.get("queries"), list):
+            data["queries"] = [item[:400].rsplit(" ", 1)[0] if isinstance(item, str) and len(item) > 400 else item
+                               for item in data["queries"]][:3]
+        return data
 
     @model_validator(mode="after")
     def action_arguments(self):
         if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("Search actions require a query")
-        if self.action == "extract" and not self.urls:
+        if self.action == "extract" and not (self.urls or self.link_ids):
             raise ValueError("Extract actions require URLs")
-        if self.action == "stop" and (self.query or self.urls):
+        if self.action == "stop" and (self.query or self.urls or self.link_ids or self.before or self.domains
+                                      or self.queries):
             raise ValueError("Stop actions cannot include query or URLs")
+        hosts = []
+        for value in self.domains:
+            host = re.sub(r"^https?://", "", value.strip().lower()).removeprefix("www.").split("/")[0]
+            if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host):
+                raise ValueError("Search domains must be host names such as reuters.com")
+            hosts.append(host)
+        self.domains = list(dict.fromkeys(hosts))
+        seen = {" ".join((self.query or "").split()).lower()}
+        phrasings = []
+        for value in self.queries:
+            phrasing = " ".join(str(value).split())[:400]
+            if phrasing and phrasing.lower() not in seen:
+                seen.add(phrasing.lower())
+                phrasings.append(phrasing)
+        self.queries = phrasings
         return self
 
 
 class Report(BaseModel):
     id: str
     claim: str
+    # The claim as model steps read it, when that differs from the wording typed.
+    checked_claim: str | None = None
     mode: str
     sources: list[Source]
     edges: list[Edge]
@@ -299,6 +387,8 @@ class Report(BaseModel):
     brief: ReportBrief = Field(default_factory=ReportBrief)
     statements: list[ClaimStatement] = Field(default_factory=list)
     differences: list[ClaimDifference] = Field(default_factory=list)
+    # Provider calls, tokens and cache hits used by this investigation.
+    usage: dict[str, int] = Field(default_factory=dict)
     # Version of the deterministic analysis (signals, trails, brief, statements)
     # stored with the report. Older reports are re-analysed when read.
     analysis_version: int = 0
