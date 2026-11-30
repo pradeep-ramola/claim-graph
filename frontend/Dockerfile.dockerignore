@@ -1,0 +1,9 @@
+# Build context for frontend/Dockerfile is the repository root; send only the UI and its sample.
+*
+!frontend
+!examples/demo-wire-story.json
+frontend/node_modules
+frontend/dist
+frontend/.env
+frontend/.env.*
+frontend/*.tsbuildinfo
