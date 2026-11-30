@@ -22,6 +22,7 @@ from .signals import (
     check_claim, stance_parts, verify_positions,
 )
 from .statements import _stem, build_statements, compare_statements, extract_statement
+from .guards import seed_url_problem
 from .workflow import WorkflowState
 
 
@@ -971,9 +972,11 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
         seeded = {canonical(url) for url in request.seed_urls}
         candidates = [str(url) for url in request.seed_urls]
         candidates.extend(str(link) for source in sources if on_claim(source) for link in source.links)
-        # Listing, profile and stats pages are never followed: they cannot report one event.
+        # Listing, profile and stats pages are never followed: they cannot report one event. A link that
+        # points at a private address is never offered either, so a page cannot plant one for the planner.
         unique = list(dict.fromkeys(url for url in candidates
-                                    if canonical(url) not in visited and not is_listing_url(url)))
+                                    if canonical(url) not in visited and not is_listing_url(url)
+                                    and seed_url_problem(url) is None))
 
         def evidence_priority(url: str):
             parts = urlsplit(url)
@@ -1501,6 +1504,14 @@ def investigate(request: InvestigationRequest, provider: Provider | None = None,
                       f"{'s' if len(changed) != 1 else ''} changed.",
                       WorkflowState.FINALIZE, WorkflowState.FINALIZE)
     answer = build_answer(request.claim, sources, edges, sensitive)
+    if stop == "provider_error" and not any(on_claim(source) for source in sources):
+        # Nothing was found because a provider failed, not because nothing reports the claim: say so.
+        failure = next((warning for warning in warnings if warning.startswith(("Tavily", "BullsAI"))),
+                       "A search or model provider failed.")
+        answer = ClaimAnswer(status=AnswerStatus.inconclusive,
+                             headline="No answer: a provider failed before any source was read",
+                             explanation=f"{failure} This is not evidence that nothing reports the claim. "
+                                         "Run it again when the provider is available.")
     undated = [source for source in sources if on_claim(source) and not source.published_at]
     if request.mode == "live" and undated and hasattr(provider, "archive_dates") and stop != "cancelled":
         try:

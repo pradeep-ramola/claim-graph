@@ -19,7 +19,7 @@ from .models import (
 from .passages import OUTCOME_CUE, line_at, menu_line
 
 # Bump when the deterministic analysis changes so saved reports are re-analysed on read.
-ANALYSIS_VERSION = 6
+ANALYSIS_VERSION = 7
 
 # Display name, then aliases. Short upper-case aliases are matched case-sensitively.
 OUTLETS: dict[str, tuple[str, set[str]]] = {
@@ -929,6 +929,12 @@ def build_brief(claim: str, sources: list[Source], edges: list[Edge], connection
                 points=[BriefPoint(tone="info", source_ids=[],
                                    text="If you expected coverage, add the outlet that reported it, a link to it as a "
                                         "seed URL, or a more exact date.")])
+        failure = next((warning for warning in warnings if warning.startswith(("Tavily", "BullsAI"))), None)
+        if failure:
+            # The claim's wording is not the problem when a provider refused the run.
+            return ReportBrief(headline="A provider failed, so nothing could be read",
+                               lede=f"{failure} Run the claim again when the provider is available.",
+                               article_count=0, trail_count=0)
         return ReportBrief(headline="No relevant sources were retained",
                            lede="Try naming the actor, event and date, or add an official URL as a seed.",
                            article_count=0, trail_count=0)

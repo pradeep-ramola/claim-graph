@@ -131,6 +131,13 @@ class LiveProvider:
                     message = f"{provider} authentication failed (HTTP {status}); check the configured API key."
                     self._blocked_providers[provider] = message
                     raise ProviderError(message, repairable=False) from None
+                if status in (432, 433):
+                    # Tavily's codes for an account whose plan or pay-as-you-go credits are used up: no later
+                    # call in this run can succeed, so none is made.
+                    message = (f"{provider}'s usage limit for this account is reached (HTTP {status}), so web search "
+                               "did not run; add credits or configure another key.")
+                    self._blocked_providers[provider] = message
+                    raise ProviderError(message, repairable=False) from None
                 if status == 429:
                     raise ProviderError(
                         f"{provider} rate limit or quota was reached (HTTP 429).", repairable=False

@@ -1,0 +1,105 @@
+{
+  "before": {
+    "mode": "as the saved runs decided",
+    "reviewed_pages": 113,
+    "scored": 113,
+    "skipped": 0,
+    "about_accuracy": 0.92,
+    "about_correct": 104,
+    "about_interval_95": [
+      0.856,
+      0.958
+    ],
+    "wrongly_kept": 2,
+    "wrongly_left_out": 7,
+    "position_scored": 67,
+    "position_accuracy": 0.985,
+    "position_correct": 66,
+    "position_interval_95": [
+      0.92,
+      0.997
+    ]
+  },
+  "after": {
+    "mode": "current claim check",
+    "reviewed_pages": 113,
+    "scored": 113,
+    "skipped": 0,
+    "about_accuracy": 0.973,
+    "about_correct": 110,
+    "about_interval_95": [
+      0.925,
+      0.991
+    ],
+    "wrongly_kept": 0,
+    "wrongly_left_out": 3,
+    "position_scored": 71,
+    "position_accuracy": 0.972,
+    "position_correct": 69,
+    "position_interval_95": [
+      0.903,
+      0.992
+    ],
+    "disagreements": [
+      {
+        "report_id": "5a946f93-859d-48b6-a6f2-228af8c77fb4",
+        "title": "2024 United States presidential election",
+        "url": "https://en.wikipedia.org/wiki/2024_United_States_presidential_election",
+        "labelled": "yes",
+        "decided": "no",
+        "labelled_position": "disputes",
+        "decided_position": null
+      },
+      {
+        "report_id": "b6a4acbc-1285-4d31-9e2f-4d0b869a207f",
+        "title": "Results for the UK general election on 4 July 2024 - by party",
+        "url": "https://electionresults.parliament.uk/general-elections/6",
+        "labelled": "yes",
+        "decided": "no",
+        "labelled_position": "neutral",
+        "decided_position": null
+      },
+      {
+        "report_id": "b6a4acbc-1285-4d31-9e2f-4d0b869a207f",
+        "title": "UK election results by vote share 2024| Statista",
+        "url": "https://www.statista.com/statistics/1478478/uk-election-results-by-vote-share",
+        "labelled": "yes",
+        "decided": "no",
+        "labelled_position": "neutral",
+        "decided_position": null
+      },
+      {
+        "report_id": "ab326771-b4ef-422c-8c3d-5db373a34fdc",
+        "title": "X (formerly Twitter) | Founding, History, Elon Musk, & SpaceX | Britannica Money",
+        "url": "https://www.britannica.com/topic/Twitter",
+        "labelled": "yes",
+        "decided": "yes",
+        "labelled_position": "supports",
+        "decided_position": "neutral"
+      },
+      {
+        "report_id": "ab326771-b4ef-422c-8c3d-5db373a34fdc",
+        "title": "Elon Musk Rebrands Twitter to X, DOGE Spikes As Logo Appears on Musk’s Profile",
+        "url": "https://coinmarketcap.com/academy/article/elon-musk-changes-twitter-logo-to-x-adds-dollardoge-logo-to-profile-location",
+        "labelled": "yes",
+        "decided": "yes",
+        "labelled_position": "supports",
+        "decided_position": "neutral"
+      }
+    ]
+  },
+  "keep_or_leave_out": {
+    "cases": 113,
+    "before": 104,
+    "after": 110,
+    "difference": 0.053,
+    "difference_interval_95": [
+      0.009,
+      0.106
+    ],
+    "fixed": 7,
+    "broken": 1,
+    "mcnemar_p": 0.0703,
+    "method": "paired bootstrap, 10000 resamples, seed 0; exact McNemar test"
+  }
+}

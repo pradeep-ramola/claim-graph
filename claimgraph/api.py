@@ -13,6 +13,8 @@ from uuid import UUID, uuid4
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -207,6 +209,16 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ClaimGraph API", version="0.2.0", lifespan=lifespan,
               description="Evidence-backed source lineage. No truth verdict. Live mode requires configured providers.")
+
+
+
+@app.exception_handler(RequestValidationError)
+async def refused(request: Request, error: RequestValidationError):
+    """Every request refused by validation, including a hard limit such as a private seed link, is logged."""
+    reasons = [str(item.get("msg", ""))[:300] for item in error.errors()][:5]
+    logger.warning("Request refused", extra={"fields": {"path": request.url.path, "reasons": reasons}})
+    return await request_validation_exception_handler(request, error)
+
 
 cors_origins = [origin.strip() for origin in os.environ.get(
     "CLAIMGRAPH_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"

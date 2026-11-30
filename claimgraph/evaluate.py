@@ -11,11 +11,17 @@ configured live classifier with ``--live``.
     python -m claimgraph.evaluate --claim-checks        # claim check vs people's corrections, as the runs decided
     python -m claimgraph.evaluate --claim-checks --live # the same pages re-checked by the current claim check
     python -m claimgraph.evaluate --live-check          # run evaluation/live_checks.json live (paid calls)
+    python -m claimgraph.evaluate --live-check --only N-08,H-03 --repeat 5   # chosen checks, each five times
+    python -m claimgraph.evaluate --claim-checks --live --compare   # saved runs against the current check, paired
+
+Rates come with a 95% Wilson interval, and the paired comparison with a bootstrap interval.
 """
 import argparse
 import hashlib
 import json
+import math
 import os
+import random
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -30,6 +36,41 @@ LABELS = [r.value for r in Relation]
 LIVE_CHECKS = Path(__file__).parents[1] / "evaluation/live_checks.json"
 # The form's default budgets, so a check runs the way a person's run does.
 LIVE_BUDGET = {"max_sources": 8, "max_searches": 4, "max_extractions": 3, "max_steps": 8, "max_seconds": 150}
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.96) -> list[float] | None:
+    """The 95% Wilson score interval for a rate: honest at small n and at 0% or 100%."""
+    if not total:
+        return None
+    rate = successes / total
+    denominator = 1 + z * z / total
+    centre = (rate + z * z / (2 * total)) / denominator
+    half = z * math.sqrt(rate * (1 - rate) / total + z * z / (4 * total * total)) / denominator
+    return [round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)]
+
+
+def paired_comparison(before: list[bool], after: list[bool], resamples: int = 10000, seed: int = 0) -> dict:
+    """Two versions judged on the same cases: the change in rate, a paired bootstrap interval, and McNemar's test."""
+    pairs = list(zip(before, after, strict=True))
+    n = len(pairs)
+    if not n:
+        return {"cases": 0}
+    fixed = sum(1 for old, new in pairs if not old and new)
+    broken = sum(1 for old, new in pairs if old and not new)
+    generator = random.Random(seed)
+    differences = sorted(
+        sum(new - old for old, new in (pairs[generator.randrange(n)] for _ in range(n))) / n
+        for _ in range(resamples))
+    discordant = fixed + broken
+    # Exact two-sided McNemar test: the smaller discordant count against Binomial(discordant, 1/2).
+    p_value = (min(1.0, 2 * sum(math.comb(discordant, k) for k in range(min(fixed, broken) + 1)) / 2 ** discordant)
+               if discordant else 1.0)
+    return {"cases": n, "before": sum(before), "after": sum(after),
+            "difference": round((sum(after) - sum(before)) / n, 3),
+            "difference_interval_95": [round(differences[int(0.025 * resamples)], 3),
+                                       round(differences[int(0.975 * resamples) - 1], 3)],
+            "fixed": fixed, "broken": broken, "mcnemar_p": round(p_value, 4),
+            "method": f"paired bootstrap, {resamples} resamples, seed {seed}; exact McNemar test"}
 
 
 def score(rows):
@@ -237,7 +278,8 @@ def claim_check_scores(store, provider=None) -> dict:
                     skipped += 1
                     continue
                 about, position = ("yes", position) if stance == "addresses" else ("no", None)
-        scored.append({"title": row["title"], "url": row["url"], "labelled": row["about"], "decided": about,
+        scored.append({"report_id": row["report_id"], "title": row["title"], "url": row["url"],
+                       "labelled": row["about"], "decided": about,
                        "labelled_position": row["position"], "decided_position": position})
     agree = sum(item["labelled"] == item["decided"] for item in scored)
     with_positions = [item for item in scored if item["labelled"] == "yes" == item["decided"]
@@ -248,19 +290,43 @@ def claim_check_scores(store, provider=None) -> dict:
         "scored": len(scored),
         "skipped": skipped,
         "about_accuracy": round(agree / len(scored), 3) if scored else None,
+        "about_correct": agree,
+        "about_interval_95": wilson_interval(agree, len(scored)),
         "wrongly_kept": sum(item["labelled"] == "no" and item["decided"] == "yes" for item in scored),
         "wrongly_left_out": sum(item["labelled"] == "yes" and item["decided"] == "no" for item in scored),
         "position_scored": len(with_positions),
         "position_accuracy": (round(sum(item["labelled_position"] == item["decided_position"] for item in with_positions)
                                     / len(with_positions), 3) if with_positions else None),
+        "position_correct": sum(item["labelled_position"] == item["decided_position"] for item in with_positions),
+        "position_interval_95": wilson_interval(
+            sum(item["labelled_position"] == item["decided_position"] for item in with_positions), len(with_positions)),
         "disagreements": [item for item in scored if item["labelled"] != item["decided"] or (
             item in with_positions and item["labelled_position"] != item["decided_position"])][:25],
+        "pages": scored,
     }
+
+
+def compare_claim_checks(store, provider) -> dict:
+    """The saved runs' decisions against the current claim check on the same corrected pages, paired by page."""
+    before = claim_check_scores(store)
+    after = claim_check_scores(store, provider)
+    decided = {(item["report_id"], item["url"]): item for item in after["pages"]}
+    paired = [(item["labelled"] == item["decided"], decided[key]["labelled"] == decided[key]["decided"])
+              for item in before["pages"] if (key := (item["report_id"], item["url"])) in decided]
+    summary = {key: value for key, value in after.items() if key != "pages"}
+    return {"before": {key: value for key, value in before.items() if key not in ("pages", "disagreements")},
+            "after": summary, "keep_or_leave_out": paired_comparison([old for old, _ in paired],
+                                                                    [new for _, new in paired])}
 
 
 def expectation_problems(report, expect: dict, seconds: float) -> list[str]:
     """What a live run got wrong against one check's expectations; empty when it passed."""
     problems = []
+    if report.stop_reason == "provider_error" and expect.get("stop_reason") != "provider_error":
+        # A run cut short by a failed provider says nothing about the agent: it never counts as a pass.
+        failure = next((warning for warning in report.warnings if warning.startswith(("Tavily", "BullsAI"))),
+                       "a provider failed")
+        problems.append(f"void: {failure}")
     kept = [source for source in report.sources if source.claim_stance not in ("related", "unrelated")]
     answer = report.answer.status.value
     if expect.get("answer") and answer != expect["answer"]:
@@ -278,38 +344,57 @@ def expectation_problems(report, expect: dict, seconds: float) -> list[str]:
         hits = [str(source.url) for source in kept if fragment in str(source.url)]
         if hits:
             problems.append(f"kept a page it must not ({fragment}): {hits[0]}")
+    if expect.get("stop_reason") and report.stop_reason != expect["stop_reason"]:
+        problems.append(f"stopped by {report.stop_reason}, expected {expect['stop_reason']}")
     limit = expect.get("max_seconds", LIVE_BUDGET["max_seconds"] + 60)
     if seconds > limit:
         problems.append(f"took {seconds:.0f} s, more than {limit} s")
     return problems
 
 
-def live_check(path: Path, provider_factory=None) -> dict:
-    """Run each check's claim live and compare the result with what it expects. Makes paid provider calls."""
+def live_check(path: Path, provider_factory=None, only: set[str] | None = None, repeat: int = 1) -> dict:
+    """Run each check's claim live and compare the result with what it expects. Makes paid provider calls.
+
+    A check may set its own budget (``budget``, over the form's defaults), so a time-limit case runs
+    with a short limit. ``only`` picks checks by ID and ``repeat`` runs each that many times.
+    """
     import time
 
     from .engine import investigate
     results = []
-    for check in json.loads(path.read_text(encoding="utf-8")):
-        started = time.monotonic()
-        try:
-            report = investigate(InvestigationRequest(claim=check["claim"], mode="live", **LIVE_BUDGET),
-                                 (provider_factory or LiveProvider)())
-        except ProviderError as error:
-            results.append({"claim": check["claim"], "passed": False, "problems": [f"provider error: {error}"]})
-            continue
-        seconds = time.monotonic() - started
-        problems = expectation_problems(report, check.get("expect", {}), seconds)
-        results.append({
-            "claim": check["claim"], "passed": not problems, "problems": problems,
-            "answer": report.answer.status.value,
+    checks = [check for check in json.loads(path.read_text(encoding="utf-8"))
+              if not only or check.get("id") in only]
+    for check in checks:
+        for attempt in range(1, repeat + 1):
+            results.append(_one_live_check(check, attempt, provider_factory, investigate, time))
+    passed = sum(result["passed"] for result in results)
+    void = sum(any(problem.startswith(("void:", "provider error:")) for problem in result["problems"])
+               for result in results)
+    # Void runs (a provider failed) are reported but left out of the rate: they measure the provider, not the agent.
+    return {"checks": len(results), "passed": passed, "void": void,
+            "pass_interval_95": wilson_interval(passed, len(results) - void), "results": results}
+
+
+def _one_live_check(check: dict, attempt: int, provider_factory, investigate, time) -> dict:
+    started = time.monotonic()
+    budget = {**LIVE_BUDGET, **check.get("budget", {})}
+    try:
+        report = investigate(InvestigationRequest(claim=check["claim"], mode="live", **budget),
+                             (provider_factory or LiveProvider)())
+    except ProviderError as error:
+        return {"id": check.get("id"), "attempt": attempt, "claim": check["claim"], "passed": False,
+                "problems": [f"provider error: {error}"]}
+    seconds = time.monotonic() - started
+    problems = expectation_problems(report, check.get("expect", {}), seconds)
+    return {
+            "id": check.get("id"), "attempt": attempt, "claim": check["claim"], "passed": not problems,
+            "problems": problems, "answer": report.answer.status.value, "stop_reason": report.stop_reason,
             # Each kept page with how it was read, so a failed check shows which page and sentence to look at.
             "kept": [{"position": source.claim_position, "title": source.title[:90], "url": str(source.url),
                       "quote": (source.claim_quote or "")[:200]}
                      for source in report.sources if source.claim_stance not in ("related", "unrelated")],
             "left_out": len(report.discarded_sources), "seconds": round(seconds), "usage": report.usage,
-        })
-    return {"checks": len(results), "passed": sum(result["passed"] for result in results), "results": results}
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -323,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-snapshot", type=Path, help="Compare saved reports with an earlier snapshot")
     parser.add_argument("--live-check", nargs="?", const=LIVE_CHECKS, type=Path,
                         help="Run the live checks (default evaluation/live_checks.json); paid provider calls")
+    parser.add_argument("--only", help="With --live-check: comma-separated check IDs, such as N-08,H-03")
+    parser.add_argument("--repeat", type=int, default=1, help="With --live-check: run each chosen check this many times")
+    parser.add_argument("--compare", action="store_true",
+                        help="With --claim-checks --live: pair the saved runs' decisions with the current check's")
     parser.add_argument("--claim-checks", action="store_true",
                         help="Score the claim check against people's corrections (add --live to re-check the pages)")
     parser.add_argument("--db", default=os.environ.get("CLAIMGRAPH_DB", "data/claimgraph.sqlite3"))
@@ -334,7 +423,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.live_check:
         try:
-            summary = live_check(args.live_check)
+            only = {item.strip() for item in args.only.split(",")} if args.only else None
+            summary = live_check(args.live_check, only=only, repeat=max(1, args.repeat))
         except ProviderError as error:
             print(f"Live checks need live configuration: {error}")
             return 1
@@ -349,7 +439,13 @@ def main(argv: list[str] | None = None) -> int:
             except ProviderError as error:
                 print(f"Re-checking pages needs live configuration: {error}")
                 return 1
-        print(json.dumps(claim_check_scores(Store(args.db), provider), indent=2, ensure_ascii=False))
+        store = Store(args.db)
+        if args.compare and provider is not None:
+            print(json.dumps(compare_claim_checks(store, provider), indent=2, ensure_ascii=False))
+            return 0
+        scores = claim_check_scores(store, provider)
+        scores.pop("pages")
+        print(json.dumps(scores, indent=2, ensure_ascii=False))
         return 0
     if args.runs or args.snapshot or args.check_snapshot:
         from .storage import Store

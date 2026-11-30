@@ -1,0 +1,427 @@
+{
+  "what": "Live development checks (evaluation/live_checks.json) on the current claim-check code, 2026-11-29, BullsAI openai/gpt-oss-20b at temperature 0, Tavily search, form-default budgets (8 sources, 4 searches, 150 s).",
+  "valid_runs": 17,
+  "passed": 16,
+  "pass_rate": 0.941,
+  "pass_interval_95": [
+    0.73,
+    0.99
+  ],
+  "median_seconds": 49,
+  "median_model_calls": 20,
+  "failures": [
+    {
+      "id": "N-05",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "india lost to srilanka cricket match nov 2026",
+      "passed": false,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 28,
+      "kept": 2,
+      "model_calls": 8,
+      "problems": [
+        "kept 2 source(s), expected at least 3"
+      ]
+    }
+  ],
+  "void_runs": 14,
+  "void_reason": "Tavily answered HTTP 432 (the account's plan credits were used up) partway through the afternoon batch, so these runs could not search. They measure the provider, not the agent, and are not counted. H-03 (time limit) has no valid run yet.",
+  "caveat": "Development cases: faults found on them were fixed, so this is not an unbiased accuracy estimate. See heldout_2026-11-29.json for claims written before any run.",
+  "runs": [
+    {
+      "id": "N-01",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "India beat Australia in the 2023 Cricket World Cup final.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": null,
+      "seconds": 44,
+      "kept": 6,
+      "model_calls": 20,
+      "problems": []
+    },
+    {
+      "id": "N-02",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Argentina won the Copa América in July 2024.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": null,
+      "seconds": 62,
+      "kept": 8,
+      "model_calls": 23,
+      "problems": []
+    },
+    {
+      "id": "N-03",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Germany won the European Championship in July 2024.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": null,
+      "seconds": 49,
+      "kept": 7,
+      "model_calls": 25,
+      "problems": []
+    },
+    {
+      "id": "N-04",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Real Madrid won the Champions League final in June 2024.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": null,
+      "seconds": 20,
+      "kept": 6,
+      "model_calls": 6,
+      "problems": []
+    },
+    {
+      "id": "N-05",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "india lost to srilanka cricket match nov 2026",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": null,
+      "seconds": 63,
+      "kept": 5,
+      "model_calls": 19,
+      "problems": []
+    },
+    {
+      "id": "N-06",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Kamala Harris won the 2024 US presidential election.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": null,
+      "seconds": 16,
+      "kept": 8,
+      "model_calls": 10,
+      "problems": []
+    },
+    {
+      "id": "N-07",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": null,
+      "seconds": 110,
+      "kept": 7,
+      "model_calls": 27,
+      "problems": []
+    },
+    {
+      "id": "N-08",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": null,
+      "seconds": 26,
+      "kept": 8,
+      "model_calls": 11,
+      "problems": []
+    },
+    {
+      "id": "H-01",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
+      "passed": true,
+      "answer": "inconclusive",
+      "stop_reason": null,
+      "seconds": 30,
+      "kept": 1,
+      "model_calls": 8,
+      "problems": []
+    },
+    {
+      "id": "H-02",
+      "batch": "A: full suite, 2026-11-29 morning",
+      "claim": "Google agreed to buy Spotify in March 2025.",
+      "passed": true,
+      "answer": "inconclusive",
+      "stop_reason": null,
+      "seconds": 27,
+      "kept": 0,
+      "model_calls": 8,
+      "problems": []
+    },
+    {
+      "id": "N-01",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "India beat Australia in the 2023 Cricket World Cup final.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "seconds": 57,
+      "kept": 8,
+      "model_calls": 31,
+      "problems": []
+    },
+    {
+      "id": "N-02",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "Argentina won the Copa América in July 2024.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 40,
+      "kept": 6,
+      "model_calls": 15,
+      "problems": []
+    },
+    {
+      "id": "N-03",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "Germany won the European Championship in July 2024.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "seconds": 71,
+      "kept": 7,
+      "model_calls": 36,
+      "problems": []
+    },
+    {
+      "id": "N-04",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "Real Madrid won the Champions League final in June 2024.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 62,
+      "kept": 7,
+      "model_calls": 22,
+      "problems": []
+    },
+    {
+      "id": "N-05",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "india lost to srilanka cricket match nov 2026",
+      "passed": false,
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "seconds": 28,
+      "kept": 2,
+      "model_calls": 8,
+      "problems": [
+        "kept 2 source(s), expected at least 3"
+      ]
+    },
+    {
+      "id": "N-06",
+      "batch": "B: N-01 to N-06, 2026-11-29 afternoon",
+      "claim": "Kamala Harris won the 2024 US presidential election.",
+      "passed": true,
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "seconds": 79,
+      "kept": 6,
+      "model_calls": 30,
+      "problems": []
+    },
+    {
+      "id": "N-08",
+      "batch": "C: N-08 repeats",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "seconds": 57,
+      "kept": 8,
+      "model_calls": 30,
+      "problems": []
+    }
+  ],
+  "void": [
+    {
+      "id": "N-08",
+      "batch": "C: N-08 repeats",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "provider_error",
+      "seconds": 45,
+      "kept": 5,
+      "model_calls": 21,
+      "problems": []
+    },
+    {
+      "id": "N-08",
+      "batch": "C: N-08 repeats",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "provider_error",
+      "seconds": 28,
+      "kept": 5,
+      "model_calls": 13,
+      "problems": []
+    },
+    {
+      "id": "N-08",
+      "batch": "C: N-08 repeats",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "provider_error",
+      "seconds": 34,
+      "kept": 5,
+      "model_calls": 13,
+      "problems": []
+    },
+    {
+      "id": "N-08",
+      "batch": "C: N-08 repeats",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": true,
+      "answer": "reported",
+      "stop_reason": "provider_error",
+      "seconds": 29,
+      "kept": 5,
+      "model_calls": 13,
+      "problems": []
+    },
+    {
+      "id": "N-07",
+      "batch": "D: N-07 to H-03, 2026-11-29 afternoon",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 20,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "answer was inconclusive, expected reported",
+        "kept 0 source(s), expected at least 3"
+      ]
+    },
+    {
+      "id": "N-08",
+      "batch": "D: N-07 to H-03, 2026-11-29 afternoon",
+      "claim": "The WHO declared COVID-19 no longer a global health emergency in May 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 10,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "answer was inconclusive, expected reported",
+        "kept 0 source(s), expected at least 3"
+      ]
+    },
+    {
+      "id": "H-01",
+      "batch": "D: N-07 to H-03, 2026-11-29 afternoon",
+      "claim": "Apple agreed to buy Netflix for 500 billion dollars in 2025.",
+      "passed": true,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 23,
+      "kept": 0,
+      "model_calls": 6,
+      "problems": []
+    },
+    {
+      "id": "H-02",
+      "batch": "D: N-07 to H-03, 2026-11-29 afternoon",
+      "claim": "Google agreed to buy Spotify in March 2025.",
+      "passed": true,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 12,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": []
+    },
+    {
+      "id": "H-03",
+      "batch": "D: N-07 to H-03, 2026-11-29 afternoon",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 12,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    },
+    {
+      "id": "H-03",
+      "batch": "E: H-03 repeats",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 18,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    },
+    {
+      "id": "H-03",
+      "batch": "E: H-03 repeats",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 13,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    },
+    {
+      "id": "H-03",
+      "batch": "E: H-03 repeats",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 13,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    },
+    {
+      "id": "H-03",
+      "batch": "E: H-03 repeats",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 12,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    },
+    {
+      "id": "H-03",
+      "batch": "E: H-03 repeats",
+      "claim": "Microsoft completed its acquisition of Activision Blizzard in October 2023.",
+      "passed": false,
+      "answer": "inconclusive",
+      "stop_reason": "provider_error",
+      "seconds": 12,
+      "kept": 0,
+      "model_calls": 5,
+      "problems": [
+        "stopped by provider_error, expected time_budget"
+      ]
+    }
+  ]
+}

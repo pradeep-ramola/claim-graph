@@ -290,6 +290,7 @@ export function App() {
   const selectedLink = selection?.type === "link" ? links.find((link) => link.id === selection.id) : undefined;
   const selectedNode = selection?.type === "node" ? nodes.find((node) => node.id === selection.id) : undefined;
   const bullsWarning = report?.warnings.find((warning) => warning.startsWith("BullsAI "));
+  const searchWarning = report?.warnings.find((warning) => warning.startsWith("Tavily"));
   const verifiedLinks = links.filter((link) => link.verified);
   const signalLinks = links.filter((link) => !link.verified && (link.connections.length || link.differences.length));
   const unresolvedLinks = links.filter((link) => !link.verified && !link.connections.length && !link.differences.length);
@@ -473,6 +474,19 @@ export function App() {
                   <p><b>This investigation was stopped early.</b> It shows the evidence gathered up to that point.</p>
                 </div>
               )}
+              {report.stop_reason === "time_budget" && (
+                <div className="notice" role="status"><AlertTriangle size={17} aria-hidden="true" />
+                  <p><b>This investigation reached its time limit.</b> It shows the evidence gathered by then. Searches it
+                    did not run and comparisons it did not reach are not in the report, so rerun with a longer limit
+                    for a fuller answer.</p>
+                </div>
+              )}
+              {searchWarning && (
+                <div className="notice" role="status"><Unplug size={17} aria-hidden="true" />
+                  <p><b>Web search failed during this investigation.</b> The report may be missing coverage that exists,
+                    so an empty result is not evidence that nothing reports the claim. <small>{searchWarning}</small></p>
+                </div>
+              )}
               {bullsWarning && (
                 <div className="notice" role="status"><Unplug size={17} aria-hidden="true" />
                   <p><b>The relationship classifier did not run.</b> Links, credits and copied text were still checked, but updates, contradictions and independence need BullsAI. <small>{bullsWarning}</small></p>
@@ -519,7 +533,7 @@ export function App() {
                 <div className="nothing-found">
                   <p><b>No result about this claim was kept.</b> {report.discarded_sources.length
                     ? "These are the results ClaimGraph read and why each was left out."
-                    : "The searches returned nothing that could be read."}</p>
+                    : searchWarning ? "Web search failed, so nothing was read." : "The searches returned nothing that could be read."}</p>
                   {report.discarded_sources.length > 0 && <LeftOutList discarded={report.discarded_sources} reviews={claimReviews} onReview={reviewClaim} />}
                 </div>
               )}

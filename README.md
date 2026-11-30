@@ -156,6 +156,18 @@ Try it without provider keys: in the UI choose **Run the sample story**, or post
 
 ## Run locally
 
+### With Docker (one command)
+
+Copy `.env.example` to `.env` and fill in the BullsAI and Tavily keys. Then run:
+
+```bash
+docker compose up --build
+```
+
+Open http://127.0.0.1:5173 for the web interface and http://127.0.0.1:8000/docs for the API. The keys are read from `.env` when the containers start and are never copied into an image. Reports and the provider cache live in the `claimgraph-data` volume. Both ports are bound to this machine only. Live runs need the UB campus network or the UB VPN to reach the BullsAI gateway.
+
+### Without Docker
+
 Python 3.11 or newer is required.
 
 ```powershell
@@ -367,6 +379,8 @@ The next milestone is the human-labelled real-news evaluation, using the labelli
 - [Requirements traceability](docs/requirements.md)
 - [Evaluation protocol](docs/evaluation.md)
 - [Local validation record](docs/validation.md)
+- [Final demo: presenter script](docs/demo/presenter_script.md) and [course compliance matrix](docs/demo/compliance_matrix.md)
+- [Test suite](evaluation/test_suite.json), [held-out claims](evaluation/heldout_checks.json) and [results](evaluation/results/README.md)
 
 The original proposal remains unchanged as the project baseline. This README tracks the evolving implementation.
 

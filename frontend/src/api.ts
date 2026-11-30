@@ -42,7 +42,7 @@ async function request<T>(settings: ApiSettings, path: string, init: RequestInit
     try {
       const body = await response.json() as { detail?: string | Array<{ msg?: string }> };
       if (typeof body.detail === "string") detail = body.detail;
-      else if (Array.isArray(body.detail)) detail = body.detail.map((item) => item.msg).filter(Boolean).join(" ") || detail;
+      else if (Array.isArray(body.detail)) detail = body.detail.map((item) => item.msg?.replace(/^Value error, /, "")).filter(Boolean).join(" ") || detail;
     } catch {
       // Keep the safe status message when the server does not return JSON.
     }

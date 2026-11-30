@@ -49,7 +49,9 @@ def refresh(report: Report, provider=None, fill_stances: bool = True) -> Report:
     model check can still find them.
     """
     report = report.model_copy(deep=True)
-    if not report.answer.evidence or report.analysis_version < ANALYSIS_VERSION:
+    provider_failed = (report.stop_reason == "provider_error"
+                       and report.answer.headline.startswith("No answer: a provider failed"))
+    if not provider_failed and (not report.answer.evidence or report.analysis_version < ANALYSIS_VERSION):
         # The answer is built from stored sources and edges alone, so an older report gets today's rules
         # (version 6: reports that conflict only on a detail no longer make the answer disputed).
         report.answer = build_answer(report.claim, report.sources, report.edges, report.finding.sensitive_claim)

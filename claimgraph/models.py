@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 
 class Relation(str, Enum):
@@ -69,6 +69,16 @@ class InvestigationRequest(BaseModel):
     max_extractions: int = Field(default=3, ge=0, le=10)
     max_steps: int = Field(default=8, ge=1, le=20)
     max_seconds: int = Field(default=90, ge=5, le=180)
+
+    @field_validator("seed_urls")
+    @classmethod
+    def public_seed_urls(cls, urls):
+        """Hard limit: a seed link must be a public web page (see guards.seed_url_problem)."""
+        from .guards import seed_url_problem
+        for url in urls:
+            if problem := seed_url_problem(str(url)):
+                raise ValueError(f"Refused: the seed link {url} {problem}. ClaimGraph only reads public web pages.")
+        return urls
 
     @model_validator(mode="after")
     def offline_input(self):
