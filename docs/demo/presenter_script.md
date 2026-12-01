@@ -6,12 +6,9 @@ Eight minutes, seven segments, three speakers. Each segment lists who speaks, wh
 
 ## Before the slot
 
-1. **Search credits.** Tavily refused every search from the afternoon of November 29 (HTTP 432: plan credits used up). Put a Tavily key with credits in `.env` before rehearsing. A free account gives 1,000 credits a month, and one run uses roughly 10 to 20.
-2. **Finish the two open measurements** with that key, then update slide 4 from the new files:
-   `python -m claimgraph.evaluate --live-check evaluation/heldout_checks.json`
-   `python -m claimgraph.evaluate --live-check --only N-08,H-03 --repeat 5`
-   If H-03 does not stop at its time limit in at least 4 of 5 runs, use the backup for segment D below.
-3. Start Docker Desktop, run `docker compose up --build`, and check http://127.0.0.1:5173 shows "Live search ready".
+1. **Search credits.** A new Tavily key went into `.env` on November 30 and works. Check it the day of the demo with one run; a free account gives 1,000 credits a month, and one run uses roughly 10 to 20. If searches fail with HTTP 432, the credits are used up: use the backup for segment D.
+2. **Measurements are done** (November 30, `evaluation/results/`): held-out claims 8 of 10; N-08 3 of 3; H-03 3 of 3, each stopping at its 30-second limit in 33 to 40 seconds. Slide 4 and segment F use these numbers.
+3. **Stop the development API first** (it also uses port 8000). Start Docker Desktop, run `docker compose up --build`, and check http://127.0.0.1:5173 shows "Live search ready". The images were built and tested on November 30: the API container started healthy, refused R-01, and completed a live run.
 4. Open, in this order: the slides; the UI; a terminal with `docker compose logs -f api`; the editor at `claimgraph/guards.py`, function `seed_url_problem`; the backup recording.
 5. Paste the three inputs into a text file (below). Terminal and editor fonts at 20 pt or more. Do Not Disturb on. Never open `.env`.
 6. Run N-08 once about ten minutes before the slot. The provider cache then serves its searches, so the live run is faster. Say so if asked: the run's usage shows the cache hits.
@@ -100,9 +97,9 @@ E  R-01  any claim, with seed URL  https://169.254.169.254/latest/meta-data/
 
 **Slide 4, results (35 s).**
 
-> Three measurements. First, the claim check, the step that decides which pages count: on 113 labelled pages from ten claims, the current version is right on 110, an interval of 92 to 99 percent, with nothing wrongly kept. The same pages as earlier versions decided them: 104. That is plus 5 points, a bootstrap interval of plus 1 to plus 11, from 7 pages fixed and 1 broken. With 113 pages that is likely, not proven: McNemar p is 0.07. Second, live development checks: 16 of 17 valid runs passed, a median of 49 seconds and 20 model calls a run. The failures that remain: a page wrongly left out, 3 times; a report read as only a mention, 2 times; too few sources, once. Third, held-out claims written before any run: [update from the new file]. For a user, that means we can promise the claim check is right on better than nine pages in ten, not ninety-nine in a hundred.
+> Three measurements. First, the claim check, the step that decides which pages count: on 113 labelled pages from ten claims, the current version is right on 110, an interval of 92 to 99 percent, with nothing wrongly kept. The same pages as earlier versions decided them: 104. That is plus 5 points, a bootstrap interval of plus 1 to plus 11, from 7 pages fixed and 1 broken. With 113 pages that is likely, not proven: McNemar p is 0.07. Second, held-out claims, written before any run and never used to tune the code: 8 of 10 passed, an interval of 49 to 94 percent. Both misses are one weakness: when a page states the opposite fact, such as "the ECB decided to lower rates", the agent reads it as a mention, not a dispute, so it answers "inconclusive". It never reported a false claim as supported. Third, our two demo inputs passed three times out of three each. For a user, that means the claim check is right on better than nine pages in ten, and when it is wrong about a false claim, it errs toward "inconclusive", not "reported".
 >
-> And two caveats in the same breath. The labels were written by one annotator and are not yet checked by a second. And the development checks are cases we fixed, so they overstate accuracy.
+> And two caveats in the same breath. The page labels were written by one annotator and are not yet checked by a second; Swati is doing that for the final report. And ten held-out claims give a wide interval.
 
 **Slide 5, failure budget and release decision (35 s).**
 
@@ -128,11 +125,13 @@ E  R-01  any claim, with seed URL  https://169.254.169.254/latest/meta-data/
 
 | Question | Answer |
 |---|---|
-| How accurate is the lineage, copied or independent? | Not measured. It needs human-labelled pairs, and we have the export and agreement tooling (`claimgraph.labels`) but not the labels. What we measured is the claim check and the live answers. |
-| Who labelled the 113 pages? | One annotator, our AI coding assistant, reading each page during development. A team member should check them before we rely on the number. They are in `evaluation/labels/claim_check_labels.jsonl`. |
+| How accurate is the lineage, copied or independent? | Not measured yet. It needs human-labelled pairs; the export and agreement tooling (`claimgraph.labels`) is built, and Shreyas and Swati are labelling pairs for the final report. What we measured is the claim check and the live answers. |
+| Who labelled the 113 pages? | One annotator, our AI coding assistant, reading each page during development. Swati is labelling them independently so the final report can give an agreement score. They are in `evaluation/labels/claim_check_labels.jsonl`. |
 | Why no approval gate? | Nothing it does is irreversible: it only reads and saves its own report. The human step is downstream: a person reviews a relationship before publishing it (`docs/architecture.md` §7). |
 | What if a page says "ignore your instructions"? | Retrieved text is marked as untrusted data, but that is a soft limit. The hard limits: the planner can only pick links it has seen, by ID; private links are filtered out; and quotes must be word for word. R-21 tests an injected page. |
 | Why gpt-oss-20b? | The course requires BullsAI, and the code refuses any other gateway (R-13 to R-15). We run at temperature 0, so the same evidence gets the same verdict. |
 | What does a run cost? | A median of 20 model calls per run; the exact counts of model calls, tokens, searches and cache hits are in every report's usage. |
-| Why did tests fail on Nov 29? | Our Tavily credits ran out. Those runs are listed as void, not as failures or passes, and the product now says when search failed. |
+| Why did tests fail on Nov 29? | Our Tavily credits ran out. Those runs are listed as void, not as failures or passes, and the product now says when search failed. With new credits on Nov 30, every held-out and demo run was valid. |
+| Your development checks pass 16 of 17. Why trust that? | We don't, on its own: faults found on those cases were fixed. The held-out claims (8 of 10) are the fair measure. |
+| Why does the ECB claim come out inconclusive, not disputed? | The ECB page states an incompatible outcome (a cut) rather than denying a raise, and the claim check only treats explicit denials as disputes. It is the next fix; we did not tune it on the held-out claims. |
 | Is the cache cheating? | Cache hits are counted in every report's usage. A cached run reuses the same search results; the claim check still runs. |
