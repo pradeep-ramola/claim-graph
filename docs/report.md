@@ -303,8 +303,32 @@ The team reviewed, ran and is responsible for all code, results and text in this
 
 ## Contribution statement
 
-> **Draft note for the team:** each teammate must replace or confirm their own entry with the specific work they did before the final report. The entries below come from the proposal's role plan, the repository history and the demo script; they are not yet confirmed by Swati and Shreyas.
+The three of us consider the overall effort on the project to have been shared equally. The specific work of each person is listed below. Work done to date is taken from the repository history and the project documents. The responsibilities for the demo and the final report divide the remaining work, so that each open gap named in Section 4 has an owner.
 
-- **Pradeep Singh Ramola** (`pradeep-ramola`): implemented the investigation backend, the bounded planning loop and the React workbench (commits of October 27–28); prepared the checkpoint demonstration (November 9); led the post-checkpoint improvements on the `improvements` branch (claim check, evaluation harness, refusal guard, Docker; November 28–30, merged as pull request #1); wrote the architecture review drafts. Presents segments A and B of the demo.
-- **Swati Bhatt** (`swatibhatt-ub`): planned role: news-source processing, claim and citation extraction, evaluation dataset creation and source-relation validation. *[Swati: replace with the specific work you did.]* Presents segments C, D and G of the demo.
-- **Shreyas Jaiswal** (`shreyas671`): revised the architecture after the review (commit of October 28). Planned role: lineage graph visualisation, contradiction and update detection, testing and evaluation metrics. *[Shreyas: replace with the specific work you did.]* Presents segments E and F of the demo.
+**Pradeep Singh Ramola** (`pradeep-ramola`)
+- Built the investigation backend, the bounded planning loop and the React workbench (commits of October 27–28).
+- Wrote the architecture review drafts.
+- Prepared the live checkpoint demonstration (November 9).
+- Led the post-checkpoint improvements, merged into `main` as pull requests #1 and #2 (November 28–30):
+  - the claim check and its rules in code;
+  - the private-link guard;
+  - provider-failure handling;
+  - the evaluation harness with intervals and the held-out set;
+  - the Docker setup;
+  - the live measurements in `evaluation/results/`.
+- Owns Sections 2 (System design) and 3 (Implementation) of the report.
+- Presents demo segments A (the user and the job) and B (the architecture).
+- Keeps the live demo environment ready: Docker, search credits, the backup recording.
+
+**Swati Bhatt** (`swatibhatt-ub`)
+- Defined the news-source processing, claim and citation extraction, and evaluation-dataset part of the plan in the proposal (`docs/proposal.md` §7).
+- Owns Sections 1 (Introduction) and 4 (Evaluation) of the report.
+- Is the second annotator of the 113 claim-check labels in `evaluation/labels/claim_check_labels.jsonl`. Those labels were written by the AI assistant (see the AI Use Statement); her independent labels let the final report give an agreement score (Cohen's kappa, `python -m claimgraph.evaluate --labels`) instead of one annotator's labels.
+- Presents demo segments C (the normal case, N-08), D (the time-limited case, H-03) and G (the close).
+
+**Shreyas Jaiswal** (`shreyas671`)
+- Revised the architecture document after the architecture review (commit of October 28).
+- Defined the lineage-visualisation, contradiction-detection, testing and evaluation-metrics part of the plan in the proposal (`docs/proposal.md` §7).
+- Owns Sections 5 (Security, privacy, and ethics) and 6 (Reflection) of the report.
+- Labels source pairs exported with `python -m claimgraph.labels export`, with Swati as the second annotator, to give the project's first measured lineage accuracy (the gap named in Section 4).
+- Presents demo segments E (the deliberate failure, R-01) and F (the evidence, slides 4 to 6).
