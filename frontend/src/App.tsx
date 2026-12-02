@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardCopy, Download, FlaskConical, GitCompare, History,
   LoaderCircle, Play, X, RefreshCw, Rows3, Settings2, ShieldCheck, TextQuote, Trash2, Unplug, Waypoints,
@@ -95,6 +95,37 @@ export function App() {
   }, [settings]);
 
   useEffect(() => { void refreshConnection(); }, [refreshConnection]);
+
+  const connectionRef = useRef(connection);
+  useEffect(() => { connectionRef.current = connection; }, [connection]);
+
+  // Keep the status honest after the first check: if the API stops or comes back, say so.
+  // Quiet checks every 10 seconds and on window focus; the full refresh runs only when it comes back.
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const health = await claimGraphApi.health(settings);
+        if (cancelled) return;
+        if (connectionRef.current === "offline") {
+          void refreshConnection();
+        } else {
+          setConnection(health.live_configured ? "online" : "unconfigured");
+        }
+      } catch {
+        if (cancelled) return;
+        setConnection("offline");
+      }
+    };
+    const timer = window.setInterval(() => void check(), 10000);
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [settings, refreshConnection]);
 
   useEffect(() => {
     if (!loading) return;

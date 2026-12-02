@@ -1,4 +1,4 @@
-# ClaimGraph results, November 29–30, 2026
+# ClaimGraph results, November 29 to December 1, 2026
 
 Every number on the demo slides comes from a file in this folder. Rates carry a 95% Wilson interval; the version comparison carries a paired bootstrap interval and an exact McNemar test (`wilson_interval` and `paired_comparison` in `claimgraph/evaluate.py`). Model: `openai/gpt-oss-20b` on the BullsAI gateway, temperature 0. Search: Tavily.
 
@@ -12,8 +12,8 @@ Every number on the demo slides comes from a file in this folder. Rates carry a 
 | Claim check, reports or disputes, where both say the page is about the claim | 71 | 69 correct (97.2%) | 90.3% to 99.2% | `claim_check_comparison.json` |
 | Live development checks (N-01 to H-02), valid runs on the current claim-check code | 17 | 16 passed (94%); median 49 s and 20 model calls per run | 73% to 99% | `live_checks_2026-11-29.json` |
 | Held-out claims (HO-01 to HO-10), written before any run, run on November 30 | 10 (all valid) | 8 passed (80%); median 62 s and 29 model calls | 49% to 94% | `heldout_2026-11-30.json` |
-| Demo input C, N-08, three live runs | 3 | 3 passed (reported, 8 sources, 37–63 s) | 44% to 100% | `demo_N-08_H-03_x3_2026-11-30.json` |
-| Demo input D, H-03 with a 30-second limit, three live runs | 3 | 3 passed: each stopped with `time_budget` and a partial report, 33–40 s in total | 44% to 100% | `demo_N-08_H-03_x3_2026-11-30.json` |
+| Demo input C, N-08, five live runs (Nov 30 and Dec 1) | 5 | 5 passed (reported, 8 sources, 33–63 s) | 57% to 100% | `demo_N-08_H-03_x5.json` |
+| Demo input D, H-03 with a 30-second limit, five live runs | 5 | 5 passed: each stopped with `time_budget` and a partial report, 32–40 s in total | 57% to 100% | `demo_N-08_H-03_x5.json` |
 
 ## What these numbers do not show
 
