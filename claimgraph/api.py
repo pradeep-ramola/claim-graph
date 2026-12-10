@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .engine import investigate
+from .guards import claim_scope_problem
 from .intake import preview
 from .logs import configure_logging
 from .migrate import refresh, stale
@@ -285,6 +286,17 @@ def workflow():
     return workflow_graph()
 
 
+def refuse_out_of_scope(payload: InvestigationRequest) -> None:
+    """Designed refusal: a question or a request to the assistant is not a claim (guards.claim_scope_problem).
+
+    Raised as a validation error, so it is answered with HTTP 422 and logged by `refused` like every other
+    refusal, before a job is created or any provider is called.
+    """
+    if problem := claim_scope_problem(payload.claim):
+        raise RequestValidationError([{"type": "value_error", "loc": ("body", "claim"),
+                                       "msg": f"Value error, Refused: {problem}", "input": payload.claim}])
+
+
 @app.post("/v1/claim-preview", dependencies=[Depends(authorize)])
 def claim_preview(payload: ClaimPreviewIn, request: Request):
     """What ClaimGraph will look for, warnings about the wording, and earlier runs of the same claim."""
@@ -295,6 +307,7 @@ def claim_preview(payload: ClaimPreviewIn, request: Request):
 
 @app.post("/v1/investigations", response_model=Report, status_code=201, dependencies=[Depends(authorize)])
 def create(payload: InvestigationRequest, request: Request):
+    refuse_out_of_scope(payload)
     started = time.monotonic()
     try:
         provider = LiveProvider() if payload.mode == "live" else None
@@ -336,6 +349,7 @@ def execute_job(app: FastAPI, identifier: str, payload: InvestigationRequest):
 
 @app.post("/v1/investigation-jobs", status_code=202, dependencies=[Depends(authorize)])
 def create_job(payload: InvestigationRequest, request: Request):
+    refuse_out_of_scope(payload)
     identifier = str(uuid4())
     snapshot = request.app.state.jobs.create(identifier, payload.claim, payload.model_dump(mode="json"))
     request.app.state.executor.submit(execute_job, request.app, identifier, payload)

@@ -1,0 +1,1211 @@
+{
+  "what": "Held-out claims (evaluation/heldout_checks.json) run twice more each on 2026-12-09, to see whether a pass repeats. Expectations were written 2026-11-29 before any run; no code was changed to fit them, and no code has changed since the November 30 run except the evaluation tool. BullsAI openai/gpt-oss-20b at temperature 0, Tavily search, form-default budgets, provider cache off (CLAIMGRAPH_CACHE=0) so no answer is reused.",
+  "command": "CLAIMGRAPH_CACHE=0 python -m claimgraph.evaluate --live-check evaluation/heldout_checks.json --repeat 2",
+  "valid_runs": 20,
+  "void_runs": 0,
+  "passed": 16,
+  "pass_rate": 0.8,
+  "pass_interval_95": [
+    0.584,
+    0.919
+  ],
+  "median_seconds": 59.0,
+  "median_model_calls": 30.0,
+  "failures": "HO-05 (true) failed both runs: answered disputed, because pages from early June 2024 said Nvidia was then the second most valuable company, behind Microsoft; they describe the situation before the claimed event and were read as disputing it. HO-03 failed one of two runs (inconclusive: the ECB's 'decided to lower' read as a mention) and HO-10 failed one of two (inconclusive with no source kept). No false claim was answered reported.",
+  "runs": [
+    {
+      "id": "HO-01",
+      "attempt": 1,
+      "claim": "The Kansas City Chiefs won Super Bowl LVIII in February 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Super Bowl LVIII",
+          "url": "https://simple.wikipedia.org/wiki/Super_Bowl_LVIII",
+          "quote": "In a rematch of Super Bowl LIV, from 4 years earlier, the American Football Conference (AFC) champion and defending Super Bowl champion Kansas City Chiefs defeated the National Football Conference (NF"
+        },
+        {
+          "position": "supports",
+          "title": "Kansas City Chiefs win Super Bowl LVIII in overtime - The Beacon",
+          "url": "https://thebeaconmast.com/5742/sports/kansas-city-chiefs-win-super-bowl-lviii-in-overtime",
+          "quote": "The Kansas City Chiefs beat the San Francisco 49ers in overtime on Sunday, 25-22, in Las Vegas’s Allegiant Stadium to win Super Bowl LVIII."
+        },
+        {
+          "position": "supports",
+          "title": "Kansas City Chiefs Win Super Bowl LVIII",
+          "url": "https://www.americanonewspaper.com/kansas-city-chiefs-win-super-bowl-lviii",
+          "quote": "Patrick Mahomes scripted a late comeback to hand Kansas City Chiefs their third NFL championship in five seasons with a thrilling 25-22 overtime victory over the San Francisco 49ers on Sunday."
+        },
+        {
+          "position": "supports",
+          "title": "Super Bowl 2024 Updates: The Kansas City Chiefs win the Super Bowl : NPR",
+          "url": "https://www.npr.org/2024/02/10/1230621176/super-bowl-58",
+          "quote": "**The Kansas City Chiefs win the 2024 Super Bowl, 25-22!**"
+        },
+        {
+          "position": "supports",
+          "title": "Chiefs' Super Bowl win vs. 49ers stirs up the internet - ESPN",
+          "url": "https://www.espn.com/nfl/story/_/id/39479409/chiefs-super-bowl-lviii-win-excites-internet",
+          "quote": "The [Kansas City Chiefs](https://www.espn.com/nfl/team/_/name/kc/kansas-city-chiefs) are world champions once again, following a [25-22 win](https://www.espn.com/nfl/game/_/gameId/401547378/49ers-chie"
+        },
+        {
+          "position": "supports",
+          "title": "Chiefs beat 49ers, 25-22 in overtime to win Super Bowl LVIII",
+          "url": "https://www.kctv5.com/2024/02/12/chiefs-beat-49ers-25-22-overtime-win-super-bowl-lviii",
+          "quote": "In an overtime instant classic, Kansas City defeated the San Francisco 49ers, 25-22."
+        },
+        {
+          "position": "neutral",
+          "title": "Super Bowl LVIII",
+          "url": "https://static.www.nfl.com/gamecenter/674ddfc1-b342-11ee-aec3-7d8f81bc70be.pdf",
+          "quote": "1-10-SF 25 END OF QUARTER San Francisco 49ers 19 7:34 1 4 0 5 0/2 1/1 Kansas City Chiefs 19 7:26 2 6 0 8 3/4 0/0 Score Time Poss First Downs R P X T Efficiencies 3 Down 4 Down San Francisco 49ers vs K"
+        }
+      ],
+      "left_out": 2,
+      "seconds": 65,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 73821,
+        "completion_tokens": 14092,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 1
+      },
+      "model_calls": 30
+    },
+    {
+      "id": "HO-01",
+      "attempt": 2,
+      "claim": "The Kansas City Chiefs won Super Bowl LVIII in February 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Super Bowl LVIII",
+          "url": "https://simple.wikipedia.org/wiki/Super_Bowl_LVIII",
+          "quote": "In a rematch of Super Bowl LIV, from 4 years earlier, the American Football Conference (AFC) champion and defending Super Bowl champion Kansas City Chiefs defeated the National Football Conference (NF"
+        },
+        {
+          "position": "supports",
+          "title": "Kansas City Chiefs win Super Bowl LVIII in overtime - The Beacon",
+          "url": "https://thebeaconmast.com/5742/sports/kansas-city-chiefs-win-super-bowl-lviii-in-overtime",
+          "quote": "The Kansas City Chiefs beat the San Francisco 49ers in overtime on Sunday, 25-22, in Las Vegas’s Allegiant Stadium to win Super Bowl LVIII."
+        },
+        {
+          "position": "supports",
+          "title": "Kansas City Chiefs Win Super Bowl LVIII",
+          "url": "https://www.americanonewspaper.com/kansas-city-chiefs-win-super-bowl-lviii",
+          "quote": "Patrick Mahomes scripted a late comeback to hand Kansas City Chiefs their third NFL championship in five seasons with a thrilling 25-22 overtime victory over the San Francisco 49ers on Sunday."
+        },
+        {
+          "position": "supports",
+          "title": "Super Bowl 2024 Updates: The Kansas City Chiefs win the Super Bowl : NPR",
+          "url": "https://www.npr.org/2024/02/10/1230621176/super-bowl-58",
+          "quote": "**The Kansas City Chiefs win the 2024 Super Bowl, 25-22!**"
+        },
+        {
+          "position": "supports",
+          "title": "Chiefs' Super Bowl win vs. 49ers stirs up the internet - ESPN",
+          "url": "https://www.espn.com/nfl/story/_/id/39479409/chiefs-super-bowl-lviii-win-excites-internet",
+          "quote": "The [Kansas City Chiefs](https://www.espn.com/nfl/team/_/name/kc/kansas-city-chiefs) are world champions once again, following a [25-22 win](https://www.espn.com/nfl/game/_/gameId/401547378/49ers-chie"
+        },
+        {
+          "position": "supports",
+          "title": "Chiefs beat 49ers, 25-22 in overtime to win Super Bowl LVIII",
+          "url": "https://www.kctv5.com/2024/02/12/chiefs-beat-49ers-25-22-overtime-win-super-bowl-lviii",
+          "quote": "In an overtime instant classic, Kansas City defeated the San Francisco 49ers, 25-22."
+        }
+      ],
+      "left_out": 2,
+      "seconds": 49,
+      "usage": {
+        "model_calls": 26,
+        "prompt_tokens": 58569,
+        "completion_tokens": 10812,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 1
+      },
+      "model_calls": 26
+    },
+    {
+      "id": "HO-02",
+      "attempt": 1,
+      "claim": "Novak Djokovic won the men's singles title at Wimbledon in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 final: Carlos Alcaraz beats Novak Djokovic to retain men's title - BBC Spor",
+          "url": "https://www.bbc.com/sport/tennis/articles/c8864j5815go",
+          "quote": "**Carlos Alcaraz powered to victory over an out-of-sorts Novak Djokovic to retain his men's singles title at Wimbledon.**"
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Wimbledon Championships",
+          "url": "https://en.wikipedia.org/wiki/2024_Wimbledon_Championships",
+          "quote": "The gentlemen's singles title was won by defending champion Carlos Alcaraz, who defeated Novak Djokovic in a rematch of the previous year's final to lift his fourth Grand Slam title."
+        },
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 Final result: Carlos Alcaraz beats Novak Djokovic, defends title | AP News",
+          "url": "https://apnews.com/article/wimbledon-7-14-2024-men-final-djokovic-alcaraz-29160fa7a3653edc1ba493940dddc5eb",
+          "quote": "Carlos Alcaraz of Spain smiles as he holds up his trophy for the photographers after defeating Novak Djokovic of Serbia in the men’s singles final at the Wimbledon tennis championships in London, Sund"
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Wimbledon Championships – Men's singles",
+          "url": "https://en.wikipedia.org/wiki/2024_Wimbledon_Championships_%E2%80%93_Men%27s_singles",
+          "quote": "Defending champion Carlos Alcaraz defeated Novak Djokovic in a rematch of the previous year's final, 6–2, 6–2, 7–6(7–4) to win the gentlemen's singles tennis title at the 2024 Wimbledon Championships."
+        },
+        {
+          "position": "disputes",
+          "title": "Carlos Alcaraz venció a Novak Djokovic, amplió su reinado en Wimbledon y le abrió la puert",
+          "url": "https://www.espn.com.co/tenis/nota/_/id/13908398/carlos-alcaraz-vencio-a-novak-djokovic-amplio-su-reinado-en-wimbledon-y-le-abrio-la-puerta-a-la-historia",
+          "quote": "Carlos Alcaraz** (N°3 del ranking ATP) **le ganó a Novak Djokovic** (2°) en la **gran final de Wimbledon 2024** para alzar su segundo título en Londres y cuarto de Grand Slam a sus 21 años."
+        },
+        {
+          "position": "disputes",
+          "title": "Alcaraz records straight sets win over Djokovic for second Wimbledon title | Tennis News |",
+          "url": "https://www.aljazeera.com/sports/2024/7/14/alcaraz-records-straight-sets-win-over-djkovic-for-second-wimbledon-title",
+          "quote": "*Defending champion Carlos Alcaraz swept aside seven-time Wimbledon winner Novak Djokovic in a stunning 6-2,6-2,7-6 (7-4) win.*"
+        },
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 LIVE: Tennis result as sensational Carlos Alcaraz retains title with Novak ",
+          "url": "https://sports.yahoo.com/wimbledon-2024-live-tennis-scores-082154112.html",
+          "quote": "[Carlos Alcaraz](https://www.independent.co.uk/topic/carlos-alcaraz) is a two-time [Wimbledon](https://www.independent.co.uk/topic/wimbledon) champion after beating [Novak Djokovic](https://www.indepe"
+        },
+        {
+          "position": "disputes",
+          "title": "THE CHAMPIONSHIPS 2024 GENTLEMEN'S SINGLES - Wimbledon",
+          "url": "https://www.wimbledon.com/en_GB/scores/draws/2024_MS_draw.pdf",
+          "quote": "THE CHAMPIONSHIPS 2024 GENTLEMEN'S SINGLES Champion: ALCARAZ, Carlos ESP 6-2 6-2 7-6(4) First Round [1] 1."
+        }
+      ],
+      "left_out": 2,
+      "seconds": 57,
+      "usage": {
+        "model_calls": 42,
+        "prompt_tokens": 87595,
+        "completion_tokens": 13363,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 2
+      },
+      "model_calls": 42
+    },
+    {
+      "id": "HO-02",
+      "attempt": 2,
+      "claim": "Novak Djokovic won the men's singles title at Wimbledon in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "2024 Wimbledon Championships – Men's singles",
+          "url": "https://en.wikipedia.org/wiki/2024_Wimbledon_Championships_%E2%80%93_Men%27s_singles",
+          "quote": "Defending champion Carlos Alcaraz defeated Novak Djokovic in a rematch of the previous year's final, 6–2, 6–2, 7–6(7–4) to win the gentlemen's singles tennis title at the 2024 Wimbledon Championships."
+        },
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 final: Carlos Alcaraz beats Novak Djokovic to retain men's title - BBC Spor",
+          "url": "https://www.bbc.com/sport/tennis/articles/c8864j5815go",
+          "quote": "**Carlos Alcaraz powered to victory over an out-of-sorts Novak Djokovic to retain his men's singles title at Wimbledon.**"
+        },
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 Final result: Carlos Alcaraz beats Novak Djokovic, defends title | AP News",
+          "url": "https://apnews.com/article/wimbledon-7-14-2024-men-final-djokovic-alcaraz-29160fa7a3653edc1ba493940dddc5eb",
+          "quote": "Carlos Alcaraz of Spain smiles as he holds up his trophy for the photographers after defeating Novak Djokovic of Serbia in the men’s singles final at the Wimbledon tennis championships in London, Sund"
+        },
+        {
+          "position": "disputes",
+          "title": "Carlos Alcaraz wins 2024 Wimbledon men's singles title",
+          "url": "https://www.aa.com.tr/en/sports/carlos-alcaraz-wins-2024-wimbledon-mens-singles-title/3275323",
+          "quote": "Spanish tennis star Carlos Alcaraz on Sunday stunned 24-time Grand Slam champion Novak Djokovic of Serbia to win the 2024 Wimbledon men's singles title."
+        },
+        {
+          "position": "disputes",
+          "title": "All you wanted to know about Wimbledon 2024 - Tennis Majors",
+          "url": "https://www.tennismajors.com/wimbledon-news/all-white-peoples-sunday-navratilova-everything-you-always-wanted-to-know-about-wimbledon-2024-but-never-had-time-to-find-out-744532.html",
+          "quote": "Carlos Alcaraz successfully defended his title to win his second Wimbledon title, beating [Novak Djokovic 6-2, 6-2, 7-6(4) in the final](https://www.tennismajors.com/wimbledon-news/sublime-alcaraz-dis"
+        },
+        {
+          "position": "disputes",
+          "title": "Wimbledon 2024 LIVE: Tennis result as sensational Carlos Alcaraz retains title with Novak ",
+          "url": "https://sports.yahoo.com/wimbledon-2024-live-tennis-scores-082154112.html",
+          "quote": "[Carlos Alcaraz](https://www.independent.co.uk/topic/carlos-alcaraz) is a two-time [Wimbledon](https://www.independent.co.uk/topic/wimbledon) champion after beating [Novak Djokovic](https://www.indepe"
+        },
+        {
+          "position": "disputes",
+          "title": "THE CHAMPIONSHIPS 2024 GENTLEMEN'S SINGLES",
+          "url": "https://www.wimbledon.com/en_GB/scores/draws/2024_MS_draw.pdf",
+          "quote": "THE CHAMPIONSHIPS 2024 GENTLEMEN'S SINGLES Champion: ALCARAZ, Carlos ESP 6-2 6-2 7-6(4) First Round [1] 1."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 79,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 81671,
+        "completion_tokens": 13662,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 3
+      },
+      "model_calls": 36
+    },
+    {
+      "id": "HO-03",
+      "attempt": 1,
+      "claim": "The European Central Bank raised interest rates in June 2024.",
+      "passed": false,
+      "problems": [
+        "answer was inconclusive, expected disputed"
+      ],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "neutral",
+          "title": "Monetary policy decisions",
+          "url": "https://www.ecb.europa.eu/press/pr/date/2024/html/ecb.mp240606~2148ecdb3c.en.html",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        },
+        {
+          "position": "neutral",
+          "title": "The full statement from the June 2024 ECB rate decision",
+          "url": "https://investinglive.com/centralbank/the-full-statement-from-the-june-2024-ecb-rate-decision-20240606",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        },
+        {
+          "position": "neutral",
+          "title": "Why we adjusted interest rates",
+          "url": "https://www.ecb.europa.eu/press/blog/date/2024/html/ecb.blog240608~aa46b5f2a0.en.html",
+          "quote": "The decline in inflation allows the ECB to lower interest rates, and on Thursday we cut our key policy rate by 0.25 percentage points, down from 4% where it had been for nine months."
+        },
+        {
+          "position": "neutral",
+          "title": "Najiur Rahman Sohel on Facebook: \"PRESS RELEASE Monetary policy decisions EUROPEAN CENTRAL",
+          "url": "https://www.facebook.com/ssohel35/posts/press-releasemonetary-policy-decisionseuropean-central-bank6-june-2024the-govern/7655894741191250",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        }
+      ],
+      "left_out": 4,
+      "seconds": 38,
+      "usage": {
+        "model_calls": 19,
+        "prompt_tokens": 27311,
+        "completion_tokens": 11490,
+        "search_calls": 2,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 0
+      },
+      "model_calls": 19
+    },
+    {
+      "id": "HO-03",
+      "attempt": 2,
+      "claim": "The European Central Bank raised interest rates in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "neutral",
+          "title": "Monetary policy decisions",
+          "url": "https://www.ecb.europa.eu/press/pr/date/2024/html/ecb.mp240606~2148ecdb3c.en.html",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        },
+        {
+          "position": "neutral",
+          "title": "The full statement from the June 2024 ECB rate decision",
+          "url": "https://investinglive.com/centralbank/the-full-statement-from-the-june-2024-ecb-rate-decision-20240606",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        },
+        {
+          "position": "neutral",
+          "title": "Najiur Rahman Sohel on Facebook: \"PRESS RELEASE Monetary policy decisions EUROPEAN CENTRAL",
+          "url": "https://www.facebook.com/ssohel35/posts/press-releasemonetary-policy-decisionseuropean-central-bank6-june-2024the-govern/7655894741191250",
+          "quote": "The Governing Council today decided to lower the three key ECB interest rates by 25 basis points."
+        },
+        {
+          "position": "neutral",
+          "title": "Why we adjusted interest rates",
+          "url": "https://www.ecb.europa.eu/press/blog/date/2024/html/ecb.blog240608~aa46b5f2a0.en.html",
+          "quote": "The decline in inflation allows the ECB to lower interest rates, and on Thursday we cut our key policy rate by 0.25 percentage points, down from 4% where it had been for nine months."
+        },
+        {
+          "position": "disputes",
+          "title": "ECB reduces interest rates for the first time since 2019",
+          "url": "https://www.cbn.com.cy/article/107967/ecb-reduces-interest-rates-for-the-first-time-since-2019",
+          "quote": "**The European Central Bank (ECB) has cut interest rates by 25 basis points at its June meeting, as was widely expected by analysts, in the first reduction since September 2019.**"
+        },
+        {
+          "position": "neutral",
+          "title": "UBP House View - June 2024",
+          "url": "https://www.ubp.com/en/news-insights/newsroom/ubp-house-view-june-2024",
+          "quote": "The ECB should begin its easing cycle in June, followed by the BoE in August after the general election in July."
+        }
+      ],
+      "left_out": 3,
+      "seconds": 42,
+      "usage": {
+        "model_calls": 27,
+        "prompt_tokens": 42655,
+        "completion_tokens": 9664,
+        "search_calls": 3,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 1
+      },
+      "model_calls": 27
+    },
+    {
+      "id": "HO-04",
+      "attempt": 1,
+      "claim": "Boeing CEO Dave Calhoun announced in March 2024 that he would step down.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Dave Calhoun",
+          "url": "https://en.wikipedia.org/wiki/Dave_Calhoun",
+          "quote": "In March 2024, Boeing announced that Calhoun would step down as chief executive by the end of 2024."
+        },
+        {
+          "position": "supports",
+          "title": "dave calhoun",
+          "url": "https://www.instagram.com/popular/dave-calhoun?hl=en",
+          "quote": "He took the role after Dennis Muilenburg was fired amid 737 MAX safety issues and announced in March 2024 he would step down by year end ¹ ².\\n\\nBefore Boeing, he spent 26 years at General Electric, t"
+        },
+        {
+          "position": "neutral",
+          "title": "Dave Calhoun - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/David_L._Calhoun",
+          "quote": "In March 2024, Boeing announced that Calhoun would step down as chief executive by the end of 2024.[\\[1\\]](#cite_note-1)[\\[2\\]](#cite_note-2)"
+        },
+        {
+          "position": "supports",
+          "title": "dave calhoun",
+          "url": "https://www.instagram.com/popular/dave-calhoun",
+          "quote": "He took the role after Dennis Muilenburg was fired amid 737 MAX safety issues and announced in March 2024 he would step down by year end ¹ ².\\n\\nBefore Boeing, he spent 26 years at General Electric, t"
+        },
+        {
+          "position": "supports",
+          "title": "Boeing CEO Dave Calhoun | Salary, Age, Email & Net Worth",
+          "url": "https://listofceo.com/aerospace-defense/boeing-ceo-email-net-worth-dave-calhoun",
+          "quote": "Dave Calhoun announced his resignation as Boeing CEO in March 2024 as part of a broader leadership shakeup following the January 2024 Alaska Airlines 737 MAX 9 door plug blowout incident."
+        },
+        {
+          "position": "neutral",
+          "title": "Boeing CEO Dave Calhoun to step down at end of year amid plane-maker's woes | CBC News",
+          "url": "https://www.cbc.ca/news/business/boeing-ceo-stepping-down-dave-calhoun-1.7154358",
+          "quote": "Calhoun will step down from the embattled plane-maker at the end of the year after a series of mishaps at one of America's most storied manufacturers."
+        },
+        {
+          "position": "supports",
+          "title": "News Releases | Boeing Newsroom",
+          "url": "https://boeing.mediaroom.com/2024-03-25-CEO-Message-to-Employees",
+          "quote": "My decision to step down as CEO at the end of this year is one the board has been prepared for and will result in a number of changes at a management and governance level moving forward."
+        },
+        {
+          "position": "supports",
+          "title": "Boeing Company - Boeing Announces Board and Management Changes",
+          "url": "https://investors.boeing.com/investors/news/press-release-details/2024/Boeing-Announces-Board-and-Management-Changes/default.aspx",
+          "quote": "ARLINGTON, Va., March 25, 2024  /PRNewswire/ -- Boeing [NYSE: BA] President and CEO Dave Calhoun today announced his decision to step down as CEO at the end of 2024, and he will continue to lead Boein"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 58,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 73299,
+        "completion_tokens": 17056,
+        "search_calls": 3,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 4
+      },
+      "model_calls": 36
+    },
+    {
+      "id": "HO-04",
+      "attempt": 2,
+      "claim": "Boeing CEO Dave Calhoun announced in March 2024 that he would step down.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Dave Calhoun",
+          "url": "https://en.wikipedia.org/wiki/Dave_Calhoun",
+          "quote": "In March 2024, Boeing announced that Calhoun would step down as chief executive by the end of 2024."
+        },
+        {
+          "position": "supports",
+          "title": "dave calhoun",
+          "url": "https://www.instagram.com/popular/dave-calhoun?hl=en",
+          "quote": "He took the role after Dennis Muilenburg was fired amid 737 MAX safety issues and announced in March 2024 he would step down by year end ¹ ².\\n\\nBefore Boeing, he spent 26 years at General Electric, t"
+        },
+        {
+          "position": "neutral",
+          "title": "Dave Calhoun - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/David_Calhoun",
+          "quote": "In March 2024, Boeing announced that Calhoun would step down as chief executive by the end of 2024.[\\[1\\]](#cite_note-1)[\\[2\\]](#cite_note-2)"
+        },
+        {
+          "position": "supports",
+          "title": "dave calhoun",
+          "url": "https://www.instagram.com/popular/dave-calhoun",
+          "quote": "He took the role after Dennis Muilenburg was fired amid 737 MAX safety issues and announced in March 2024 he would step down by year end ¹ ².\\n\\nBefore Boeing, he spent 26 years at General Electric, t"
+        },
+        {
+          "position": "supports",
+          "title": "Boeing CEO Dave Calhoun to step down in major board shakeup",
+          "url": "https://www.aerotime.aero/articles/boeing-ceo-dave-calhoun",
+          "quote": "The decision was confirmed by [Boeing](https://www.aerotime.aero/tag/boeing) on March 25, 2024, and comes at a time when Boeing is under increasing pressure over safety following the Alaska Airlines B"
+        },
+        {
+          "position": "supports",
+          "title": "Boeing CEO Dave Calhoun | Salary, Age, Email & Net Worth",
+          "url": "https://listofceo.com/aerospace-defense/boeing-ceo-email-net-worth-dave-calhoun",
+          "quote": "Dave Calhoun announced his resignation as Boeing CEO in March 2024 as part of a broader leadership shakeup following the January 2024 Alaska Airlines 737 MAX 9 door plug blowout incident."
+        },
+        {
+          "position": "supports",
+          "title": "Boeing Company - Boeing Announces Board and Management Changes",
+          "url": "https://investors.boeing.com/investors/news/press-release-details/2024/Boeing-Announces-Board-and-Management-Changes/default.aspx",
+          "quote": "ARLINGTON, Va., March 25, 2024  /PRNewswire/ -- Boeing [NYSE: BA] President and CEO Dave Calhoun today announced his decision to step down as CEO at the end of 2024, and he will continue to lead Boein"
+        },
+        {
+          "position": "neutral",
+          "title": "Boeing CEO Dave Calhoun to step down at end of year amid plane-maker's woes | CBC News",
+          "url": "https://www.cbc.ca/news/business/boeing-ceo-stepping-down-dave-calhoun-1.7154358",
+          "quote": "Calhoun will step down from the embattled plane-maker at the end of the year after a series of mishaps at one of America's most storied manufacturers."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 75,
+      "usage": {
+        "model_calls": 34,
+        "prompt_tokens": 68363,
+        "completion_tokens": 16433,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 4
+      },
+      "model_calls": 34
+    },
+    {
+      "id": "HO-05",
+      "attempt": 1,
+      "claim": "Nvidia became the world's most valuable company in June 2024.",
+      "passed": false,
+      "problems": [
+        "answer was disputed, expected reported"
+      ],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Nvidia becomes the most valuable public company - GSMArena.com news",
+          "url": "https://www.gsmarena.com/nvidia_becomes_the_most_valuable_public_company-news-63341.php",
+          "quote": "Nvidia became the world's most valuable company on Tuesday."
+        },
+        {
+          "position": "disputes",
+          "title": "Nvidia value hits $3tn, overtaking Apple",
+          "url": "https://www.bbc.com/news/articles/c6ppqd3j621o",
+          "quote": "Nvidia's market value has surged past $3tn (£2.3tn), lifting the chip giant ahead of Apple to become the second most valuable publicly listed company in the world."
+        },
+        {
+          "position": "neutral",
+          "title": "Medium",
+          "url": "https://medium.com/@WanderingNutBlog/nvidia-becomes-worlds-most-valuable-company-unicorn-with-a-market-cap-of-3-33-trillion-194c0219cb44",
+          "quote": "This historic milestone was achieved in mid-June 2024, placing Nvidia in the exclusive $3 trillion market cap club alongside tech giants like Microsoft and Apple."
+        },
+        {
+          "position": "neutral",
+          "title": "Nvidia topples Apple with $3 trillion market cap; 10-for-1 stock split ahead | Fox Busines",
+          "url": "https://www.foxbusiness.com/markets/nvidia-apple-3-trillion-market-cap-10-for-1-stock-split-ahead",
+          "quote": "The chipmaker’s market value of $3.01 trillion surpassed Apple’s by a slim margin and trailed only Microsoft, the world’s largest company."
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia's market cap surpasses Microsoft to become world's most valuable company",
+          "url": "https://www.aa.com.tr/en/economy/nvidias-market-cap-surpasses-microsoft-to-become-worlds-most-valuable-company/3252893",
+          "quote": "Nvidia's market cap surpassed Microsoft's on Tuesday as the chipmaker became the world's most valuable company."
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia becomes world's most valuable company as AI data center boom continues",
+          "url": "https://www.aikatana.com/p/nvidia-becomes-worlds-valuable-company-ai-data-center-boom-continues",
+          "quote": "Nvidia has become the world’s most valuable company, surpassing Microsoft and Apple, driven by the soaring demand for AI data centers."
+        },
+        {
+          "position": "supports",
+          "title": "Breaking: Nvidia Becomes World's Most Valuable Company - Techeconomy",
+          "url": "https://techeconomy.ng/breaking-nvidia-becomes-worlds-most-valuable-company",
+          "quote": "**Nvidia has become the [world's most valuable company](/nvidia-overtakes-apple-with-3-01-trillion-market-cap-in-ai-fueled-surge) today, Tuesday, dethroning tech heavyweight Microsoft as its chips con"
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia passes Microsoft in market cap, is most valuable public company",
+          "url": "https://www.cnbc.com/2024/06/18/nvidia-passes-microsoft-in-market-cap-is-most-valuable-public-company.html",
+          "quote": "[Nvidia](https://www.cnbc.com/quotes/NVDA/), long known in the niche gaming community for its graphics chips, is now the most valuable public company in the world."
+        }
+      ],
+      "left_out": 3,
+      "seconds": 85,
+      "usage": {
+        "model_calls": 49,
+        "prompt_tokens": 91875,
+        "completion_tokens": 18472,
+        "search_calls": 4,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 1
+      },
+      "model_calls": 49
+    },
+    {
+      "id": "HO-05",
+      "attempt": 2,
+      "claim": "Nvidia became the world's most valuable company in June 2024.",
+      "passed": false,
+      "problems": [
+        "answer was disputed, expected reported"
+      ],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Nvidia becomes world’s most valuable company, dethroning Microsoft | Technology | Al Jazee",
+          "url": "https://www.aljazeera.com/economy/2024/6/19/nvidia-becomes-worlds-most-valuable-company-dethroning-microsoft",
+          "quote": "Nvidia is the world's most valuable company [Jeff Chiu/AP]"
+        },
+        {
+          "position": "neutral",
+          "title": "Nvidia value hits $3tn, overtaking Apple",
+          "url": "https://www.bbc.com/news/articles/c6ppqd3j621o",
+          "quote": "Its market value now sits just behind Microsoft, another key player in the industry thanks to its investments in Chat GPT-maker OpenAI."
+        },
+        {
+          "position": "supports",
+          "title": "How Nvidia surpassed Microsoft and Apple to become world’s most valuable company | bobsgui",
+          "url": "https://www.bobsguide.com/how-nvidia-surpassed-microsoft-and-apple-to-become-worlds-most-valuable-company",
+          "quote": "Shares climbed as high as 3.4% on June 18, dethroning Microsoft and Apple, as investors increasingly place their bets on the chip-maker’s critical role in the AI market."
+        },
+        {
+          "position": "neutral",
+          "title": "June 26, 2024: How Nvidia Became \"The Most Important Stock in the World\" | Goelzer Investm",
+          "url": "https://goelzerinc.com/insights_post/june-26-2024-how-nvidia-became-the-most-important-stock-in-the-world",
+          "quote": "With its current market cap of $3.2 trillion, Nvidia represents 6% of the combined market cap of the U.S’s largest 500 publicly traded companies (as measured by Bloomberg’s U.S. Large Cap Index)."
+        },
+        {
+          "position": "disputes",
+          "title": "Nvidia passes Apple in market cap",
+          "url": "https://www.cnbc.com/2024/06/05/nvidia-passes-apple-in-market-cap.html",
+          "quote": "It is now the second-most valuable public company, behind Microsoft."
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia becomes world's most valuable publicly traded company",
+          "url": "https://finance.yahoo.com/news/nvidia-becomes-worlds-most-valuable-194217000.html",
+          "quote": "June 18 (UPI) -- AI-related earnings enabled Santa Clara, Calif.-based chip-maker Nvidia to surpass Microsoft as the world's most valuable publicly traded company Tuesday."
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia (NVDA) Tops $3 Trillion in Market Value, Overtaking Apple (AAPL) - Bloomberg",
+          "url": "https://www.bloomberg.com/news/articles/2024-06-05/nvidia-nvda-tops-3-trillion-in-market-value-as-ai-rally-steams-ahead",
+          "quote": "On Wednesday, shares rose 5.2% to close at a record $1,224.40, pushing the market value to more than $3 trillion and overtaking Apple Inc. in the process."
+        },
+        {
+          "position": "supports",
+          "title": "Nvidia’s (NVDA) Rally to Most Valuable Stock: How It Happened - Bloomberg",
+          "url": "https://www.bloomberg.com/news/articles/2024-06-18/nvidia-s-591-078-rally-to-most-valuable-stock-came-in-waves",
+          "quote": "- Company topped Microsoft in market cap after historic run"
+        }
+      ],
+      "left_out": 5,
+      "seconds": 87,
+      "usage": {
+        "model_calls": 51,
+        "prompt_tokens": 76507,
+        "completion_tokens": 19619,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 13,
+        "archive_lookups": 0
+      },
+      "model_calls": 51
+    },
+    {
+      "id": "HO-06",
+      "attempt": 1,
+      "claim": "Taylor Swift's Eras Tour concerts in Vienna were cancelled in August 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Taylor Swift finally addresses Vienna cancelled shows and Swifties are still divided",
+          "url": "https://www.youtube.com/watch?v=cllGsacSAEc",
+          "quote": "Taylor Swift’s Eras Tour Vienna shows were suddenly canceled in August 2024 after authorities uncovered a foiled terrorist plot targeting the concerts."
+        },
+        {
+          "position": "supports",
+          "title": "Plan to attack Taylor Swift's Vienna shows intended to kill thousands, CIA official claims",
+          "url": "https://www.pbs.org/newshour/world/plan-to-attack-taylor-swifts-vienna-shows-intended-to-kill-thousands-cia-official-claims",
+          "quote": "The intelligence and subsequent arrests ultimately led to the cancellation of three sold-out Eras Tour shows, devastating fans who had traveled across the globe to see Swift in concert."
+        },
+        {
+          "position": "supports",
+          "title": "Taylor Swift’s Vienna Shows Cancelled Amid Alleged Terror Attacks – Hollywood Life",
+          "url": "https://hollywoodlife.com/2024/08/07/taylor-swifts-shows-cancelled-amid-alleged-terror-attacks",
+          "quote": "With the attempted attacks that could have been made on the singer, her three-night Eras tour shows in Vienna have now been canceled."
+        },
+        {
+          "position": "supports",
+          "title": "The cancellation of Taylor Swift’s Eras Tour shows is the latest incident in a long histor",
+          "url": "https://www.unsw.edu.au/newsroom/news/2024/08/the-cancellation-of-taylor-swift-s-eras-tour-shows-is-the-latest",
+          "quote": "**Authorities have cancelled the singer’s three shows in Vienna after foiling a terrorist threat."
+        },
+        {
+          "position": "supports",
+          "title": "Will Taylor Swift's London Eras Tour Shows Go Ahead?",
+          "url": "https://time.com/7009766/taylor-swift-london-eras-tour-shows-update-vienna-terror-plot",
+          "quote": "On Aug. 7, Swift’s three sold-out shows at Ernst Happel Stadium in Vienna were canceled by organizers, following the arrest of two people who allegedly plotted a terrorist attack in Vienna, authoritie"
+        },
+        {
+          "position": "supports",
+          "title": "Taylor Swift returns to 'Eras' tour in London after Vienna concerts canceled",
+          "url": "https://www.lemonde.fr/en/international/article/2024/08/15/taylor-swift-returns-to-eras-tour-in-london-after-vienna-concerts-canceled_6715928_4.html",
+          "quote": "Taylor Swift will return to the stage in London on Thursday, August 15, to end the European leg of her \"Eras\" tour, a week after her Vienna concerts were canceled due to a suicide attack plot."
+        },
+        {
+          "position": "neutral",
+          "title": "The Silence After the Siren: How the Cancelled Vienna Shows Redefined Taylor Swift’s Eras ",
+          "url": "https://creativitys.uk/taylor-swifts-vienna-eras-tour-cancelled-shows",
+          "quote": "On the 7th of August, a day before the first scheduled performance, Barracuda Music, the local event organiser, released a brief but definitive statement."
+        },
+        {
+          "position": "supports",
+          "title": "Organizers cancel Taylor Swift concerts in Vienna over fears of an attack : NPR",
+          "url": "https://www.npr.org/2024/08/08/nx-s1-5067053/organizers-cancel-taylor-swift-concerts-in-vienna-over-fears-of-an-attack",
+          "quote": "Taylor Swift's three stadium concerts were supposed to start tonight in Vienna, but they were canceled after officials say they uncovered a plot to attack a big event."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 64,
+      "usage": {
+        "model_calls": 38,
+        "prompt_tokens": 58484,
+        "completion_tokens": 15068,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 38
+    },
+    {
+      "id": "HO-06",
+      "attempt": 2,
+      "claim": "Taylor Swift's Eras Tour concerts in Vienna were cancelled in August 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Taylor Swift finally addresses Vienna cancelled shows and Swifties are still divided",
+          "url": "https://www.youtube.com/watch?v=cllGsacSAEc",
+          "quote": "Taylor Swift’s Eras Tour Vienna shows were suddenly canceled in August 2024 after authorities uncovered a foiled terrorist plot targeting the concerts."
+        },
+        {
+          "position": "supports",
+          "title": "Plan to attack Taylor Swift's Vienna shows intended to kill thousands, CIA official claims",
+          "url": "https://www.pbs.org/newshour/world/plan-to-attack-taylor-swifts-vienna-shows-intended-to-kill-thousands-cia-official-claims",
+          "quote": "The intelligence and subsequent arrests ultimately led to the cancellation of three sold-out Eras Tour shows, devastating fans who had traveled across the globe to see Swift in concert."
+        },
+        {
+          "position": "supports",
+          "title": "Taylor Swift’s Vienna Shows Cancelled Amid Alleged Terror Attacks – Hollywood Life",
+          "url": "https://hollywoodlife.com/2024/08/07/taylor-swifts-shows-cancelled-amid-alleged-terror-attacks",
+          "quote": "With the attempted attacks that could have been made on the singer, her three-night Eras tour shows in Vienna have now been canceled."
+        },
+        {
+          "position": "supports",
+          "title": "The cancellation of Taylor Swift’s Eras Tour shows is the latest incident in a long histor",
+          "url": "https://www.unsw.edu.au/newsroom/news/2024/08/the-cancellation-of-taylor-swift-s-eras-tour-shows-is-the-latest",
+          "quote": "**Authorities have cancelled the singer’s three shows in Vienna after foiling a terrorist threat."
+        },
+        {
+          "position": "supports",
+          "title": "Will Taylor Swift's London Eras Tour Shows Go Ahead?",
+          "url": "https://time.com/7009766/taylor-swift-london-eras-tour-shows-update-vienna-terror-plot",
+          "quote": "On Aug. 7, Swift’s three sold-out shows at Ernst Happel Stadium in Vienna were canceled by organizers, following the arrest of two people who allegedly plotted a terrorist attack in Vienna, authoritie"
+        },
+        {
+          "position": "supports",
+          "title": "Taylor Swift returns to 'Eras' tour in London after Vienna concerts canceled",
+          "url": "https://www.lemonde.fr/en/international/article/2024/08/15/taylor-swift-returns-to-eras-tour-in-london-after-vienna-concerts-canceled_6715928_4.html",
+          "quote": "Taylor Swift will return to the stage in London on Thursday, August 15, to end the European leg of her \"Eras\" tour, a week after her Vienna concerts were canceled due to a suicide attack plot."
+        },
+        {
+          "position": "neutral",
+          "title": "The Silence After the Siren: How the Cancelled Vienna Shows Redefined Taylor Swift’s Eras ",
+          "url": "https://creativitys.uk/taylor-swifts-vienna-eras-tour-cancelled-shows",
+          "quote": "On the 7th of August, a day before the first scheduled performance, Barracuda Music, the local event organiser, released a brief but definitive statement."
+        },
+        {
+          "position": "supports",
+          "title": "Organizers cancel Taylor Swift concerts in Vienna over fears of an attack : NPR",
+          "url": "https://www.npr.org/2024/08/08/nx-s1-5067053/organizers-cancel-taylor-swift-concerts-in-vienna-over-fears-of-an-attack",
+          "quote": "Taylor Swift's three stadium concerts were supposed to start tonight in Vienna, but they were canceled after officials say they uncovered a plot to attack a big event."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 66,
+      "usage": {
+        "model_calls": 38,
+        "prompt_tokens": 58484,
+        "completion_tokens": 16850,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 38
+    },
+    {
+      "id": "HO-07",
+      "attempt": 1,
+      "claim": "Amazon agreed to buy Pinterest for 40 billion dollars in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 11,
+      "seconds": 25,
+      "usage": {
+        "model_calls": 16,
+        "prompt_tokens": 21186,
+        "completion_tokens": 3265,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 0
+      },
+      "model_calls": 16
+    },
+    {
+      "id": "HO-07",
+      "attempt": 2,
+      "claim": "Amazon agreed to buy Pinterest for 40 billion dollars in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 13,
+      "seconds": 24,
+      "usage": {
+        "model_calls": 20,
+        "prompt_tokens": 25497,
+        "completion_tokens": 4192,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 13,
+        "archive_lookups": 0
+      },
+      "model_calls": 20
+    },
+    {
+      "id": "HO-08",
+      "attempt": 1,
+      "claim": "India won the ICC Men's T20 World Cup in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "India end 11-year ICC trophy drought with 2024 T20 World Cup triumph | Cricket News - Time",
+          "url": "https://timesofindia.indiatimes.com/sports/cricket/icc-mens-t20-world-cup/india-end-11-year-icc-trophy-drought-with-2024-t20-world-cup-triumph/articleshow/112916963.cms",
+          "quote": "India achieved its first ICC trophy in 11 years by winning the 2024 T20 World Cup, defeating South Africa under Rohit Sharma's captaincy."
+        },
+        {
+          "position": "supports",
+          "title": "India edges South Africa to win ICC Men's T20 World Cup",
+          "url": "https://www.voanews.com/a/india-edges-south-africa-to-win-icc-men-s-t20-world-cup-/7678277.html",
+          "quote": "India's national cricket team celebrates after winning the ICC Men's T20 World Cup against South Africa in Kensington Oval, Bridgetown, Barbados, June 29, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "India celebrates ICC T20 World Cup 2024 triumph with trophy and fireworks | ICC Men's T20 ",
+          "url": "https://www.aljazeera.com/gallery/2024/6/30/celebrations-erupt-as-india-wins-t20-cricket-world-championship",
+          "quote": "Virat Kohli hit a match-winning 76 to set up India’s seven-run win over South Africa in a thrilling final on Saturday and cap off his incredible T20 international career with a glittering silver troph"
+        },
+        {
+          "position": "supports",
+          "title": "India wins the T20 World Cup, defeating South Africa for the cricket title - OPB",
+          "url": "https://www.opb.org/article/2024/06/30/india-wins-the-t20-world-cup-defeating-south-africa-for-the-cricket-title",
+          "quote": "India's players celebrate with the winners' trophy after winning against South Africa in the ICC Men's T20 World Cup final cricket match at Kensington Oval in Bridgetown, Barbados, on Saturday."
+        },
+        {
+          "position": "supports",
+          "title": "IND vs SA Cricket Scorecard, Final at Bridgetown, June 29, 2024",
+          "url": "https://www.cricinfo.com/series/icc-men-s-t20-world-cup-2024-1411166/india-vs-south-africa-final-1415755/full-scorecard",
+          "quote": "Series resultIndia won the 2024 ICC Men's T20 World Cup"
+        },
+        {
+          "position": "supports",
+          "title": "India beat South Africa by 7 runs to win ICC T20 World Cup 2024 | ICC Men's T20 World Cup ",
+          "url": "https://www.aljazeera.com/sports/2024/6/29/india-vs-south-africa-icc-t20-world-cup-final-result-match-report-champions-rohit-markram-bumrah-shamsi",
+          "quote": "India ended their 13-year wait for an ICC Cricket World Cup trophy when they [beat South Africa](/sports/liveblog/2024/6/29/live-south-africa-vs-india-icc-t20-world-cup-2024-final) by seven runs to li"
+        },
+        {
+          "position": "supports",
+          "title": "India wins the T20 World Cup, defeating South Africa for the cricket title : NPR",
+          "url": "https://www.npr.org/2024/06/29/nx-s1-5023676/india-cricket-t20-world-cup-south-africa",
+          "quote": "India’s men’s cricket team won a nail-biter final game against South Africa in the Twenty20 World Cup match on Saturday, putting an end to the country’s 13-year drought in the global cricket arena."
+        },
+        {
+          "position": "supports",
+          "title": "Cricket commentary | RSA vs IND, Final, ICC Mens T20 World Cup 2024",
+          "url": "https://www.cricbuzz.com/live-cricket-scores/87878/rsa-vs-ind-final-icc-mens-t20-world-cup-2024",
+          "quote": "Cricbuzz Live celebrate his legacy India's World Cup underlined they don't depend on individuals: Zaheer Khan South Africa should be proud; white-ball team here to stay: Vaughan Hardik backed himself "
+        }
+      ],
+      "left_out": 1,
+      "seconds": 51,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 64287,
+        "completion_tokens": 13718,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 30
+    },
+    {
+      "id": "HO-08",
+      "attempt": 2,
+      "claim": "India won the ICC Men's T20 World Cup in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "India Win T20 World Cup After 17 Years",
+          "url": "https://www.chaseyoursport.com/t20-world-cup/india-win-t20-world-cup-after-17-years/9519",
+          "quote": "The match had many ups and downs, and India dramatically won their second T20 World Cup trophy."
+        },
+        {
+          "position": "supports",
+          "title": "ICC Men's T20 World Cup 2024 Final: South Africa vs India - Kohli leads the way as India w",
+          "url": "https://www.cricketworld.com/icc-mens-t20-world-cup-2024-final-south-africa-vs-india-kohli-leads-the-way-as-india-win-t20-world-cup-by-7-runs/95362.htm",
+          "quote": "India finally ended their title drought as they won the ICC Men’s T20 World Cup 2024 after they defeated South Africa by seven runs in the summit clash at the Kensington Oval, Bridgetown, Barbados on "
+        },
+        {
+          "position": "supports",
+          "title": "T20 World Cup final: India beat South Africa by seven runs in thriller - BBC Sport",
+          "url": "https://www.bbc.com/sport/cricket/articles/cye0g5l2d5xo",
+          "quote": "*India won by seven runs*"
+        },
+        {
+          "position": "supports",
+          "title": "India celebrates ICC T20 World Cup 2024 triumph with trophy and fireworks | ICC Men's T20 ",
+          "url": "https://www.aljazeera.com/gallery/2024/6/30/celebrations-erupt-as-india-wins-t20-cricket-world-championship",
+          "quote": "Virat Kohli hit a match-winning 76 to set up India’s seven-run win over South Africa in a thrilling final on Saturday and cap off his incredible T20 international career with a glittering silver troph"
+        },
+        {
+          "position": "supports",
+          "title": "How incredible India won ICC T20 World Cup 2024 to end their 13-year wait | ICC Men's T20 ",
+          "url": "https://www.aljazeera.com/sports/2024/6/30/how-incredible-india-won-the-icc-t20-world-cup-2024-to-end-13-year-wait",
+          "quote": "Virat Kohli, Hardik Pandya and Jasprit Bumrah had all the reasons to celebrate after leading India's title-winning charge at the ICC Men's T20 World Cup 2024 final at the Kensington Oval in Bridgetown"
+        },
+        {
+          "position": "supports",
+          "title": "India beat South Africa by 7 runs to win ICC T20 World Cup 2024 | ICC Men's T20 World Cup ",
+          "url": "https://aljazeera.com/sports/2024/6/29/india-vs-south-africa-icc-t20-world-cup-final-result-match-report-champions-rohit-markram-bumrah-shamsi",
+          "quote": "# India beat South Africa by 7 runs to win ICC T20 World Cup 2024"
+        }
+      ],
+      "left_out": 2,
+      "seconds": 60,
+      "usage": {
+        "model_calls": 24,
+        "prompt_tokens": 53272,
+        "completion_tokens": 12950,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 1
+      },
+      "model_calls": 24
+    },
+    {
+      "id": "HO-09",
+      "attempt": 1,
+      "claim": "Joe Biden withdrew from the 2024 US presidential race in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "What happens if Joe Biden drops out or is replaced as the 2024 Democratic Party presidenti",
+          "url": "https://ballotpedia.org/What_happens_if_Joe_Biden_drops_out_or_is_replaced_as_the_2024_Democratic_Party_presidential_nominee",
+          "quote": "This page was last updated on July 21, 2024, the day [Joe Biden](/Joe_Biden_presidential_campaign,_2024 \"Joe Biden presidential campaign, 2024\") (D) withdrew from the presidential race."
+        },
+        {
+          "position": "supports",
+          "title": "Joe Biden withdrew his candidacy from US presidential election race – Eurasia Business New",
+          "url": "https://eurasiabusinessnews.com/2024/07/21/joe-biden-withdrew-his-candidacy-from-us-presidential-election-race",
+          "quote": "*U.S. President Joe Biden has withdrawn from the 2024 U.S. presidential race, marking a significant and rare decision for a sitting president.*"
+        },
+        {
+          "position": "supports",
+          "title": "Withdrawal of Joe Biden from the 2024 presidential election - Ballotpedia",
+          "url": "https://ballotpedia.org/Withdrawal_of_Joe_Biden_from_the_2024_presidential_election",
+          "quote": "President [Joe Biden](/Joe_Biden \"Joe Biden\") (D) withdrew from the 2024 presidential election on July 21, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "President Joe Biden bows out of reelection campaign, Harris vows to win nomination | Arkan",
+          "url": "https://arkansasadvocate.com/2024/07/21/breaking-president-joe-biden-bows-out-of-reelection-campaign",
+          "quote": "WASHINGTON — President Joe Biden dropped out of the 2024 presidential race Sunday, he said in [a letter posted to social media](https://x.com/JoeBiden/status/1815080881981190320), creating an unpreced"
+        },
+        {
+          "position": "supports",
+          "title": "Read President Biden's letter announcing his withdrawal from the 2024 presidential race - ",
+          "url": "https://www.cbsnews.com/news/biden-withdraws-2024-presidential-race-read-letter",
+          "quote": "President Biden announced his [decision to withdraw](https://www.cbsnews.com/news/biden-dropping-out-2024-presidential-election/) from the 2024 presidential race Sunday, ending his reelection bid and "
+        },
+        {
+          "position": "supports",
+          "title": "Biden drops out of the 2024 presidential race, endorses Vice President Kamala Harris for n",
+          "url": "https://www.cbsnews.com/news/biden-dropping-out-2024-presidential-election/",
+          "quote": "President Biden announced Sunday that he is dropping out of the 2024 presidential race and threw his support behind Vice President Kamala Harris."
+        }
+      ],
+      "left_out": 2,
+      "seconds": 64,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 67681,
+        "completion_tokens": 18764,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 0
+      },
+      "model_calls": 30
+    },
+    {
+      "id": "HO-09",
+      "attempt": 2,
+      "claim": "Joe Biden withdrew from the 2024 US presidential race in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Withdrawal of Joe Biden from the 2024 presidential election - Ballotpedia",
+          "url": "https://ballotpedia.org/Withdrawal_of_Joe_Biden_from_the_2024_presidential_election",
+          "quote": "President [Joe Biden](/Joe_Biden \"Joe Biden\") (D) withdrew from the 2024 presidential election on July 21, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "Joe Biden 2024 presidential campaign",
+          "url": "https://en.wikipedia.org/wiki/Joe_Biden_2024_presidential_campaign",
+          "quote": "Biden ultimately withdrew from the race on July 21, 2024 due to concerns about his health and age, and low polling and approval numbers; he immediately endorsed Harris to replace him as the party's pr"
+        },
+        {
+          "position": "supports",
+          "title": "Biden drops out of 2024 presidential election : NPR",
+          "url": "https://www.npr.org/2024/07/21/nx-s1-5024253/biden-drops-out-2024-presidential-election",
+          "quote": "**Biden drops out of 2024 presidential election** **President Biden announced that he will discontinue his campaign to seek a second term in the White House, throwing the Democratic race for 2024 wide"
+        },
+        {
+          "position": "supports",
+          "title": "Joe Biden presidential campaign, 2024 - Ballotpedia",
+          "url": "https://ballotpedia.org/Joe_Biden_presidential_campaign,_2024",
+          "quote": "Biden withdrew from the presidential race on July 21, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "President Joe Biden bows out of reelection campaign, Harris vows to win nomination | Arkan",
+          "url": "https://arkansasadvocate.com/2024/07/21/breaking-president-joe-biden-bows-out-of-reelection-campaign",
+          "quote": "WASHINGTON — President Joe Biden dropped out of the 2024 presidential race Sunday, he said in [a letter posted to social media](https://x.com/JoeBiden/status/1815080881981190320), creating an unpreced"
+        },
+        {
+          "position": "supports",
+          "title": "Biden withdraws from 2024 presidential race",
+          "url": "https://19thnews.org/2024/07/biden-withdraws-2024-president",
+          "quote": "President Joe Biden stepped down as the 2024 Democratic presidential nominee on Sunday and endorsed Vice President Kamala Harris to replace him at the top of the ticket."
+        },
+        {
+          "position": "supports",
+          "title": "Biden drops out Timeline: The end of President Joe Biden's 2024 presidential campaign - AB",
+          "url": "https://abc7ny.com/post/biden-drops-out-timeline-end-president-joe-bidens-2024-campaign/15078591",
+          "quote": "President [Joe Biden has dropped out of the 2024 presidential race](https://abc7ny.com/post/president-joe-biden-drops-2024-presidential-race/15078185/) after his poor performance in a June debate agai"
+        },
+        {
+          "position": "supports",
+          "title": "Biden drops out of 2024 race after disastrous debate inflamed age concerns. VP Harris gets",
+          "url": "https://www.ap.org/news-highlights/elections/2024/biden-drops-out-of-2024-race-after-disastrous-debate-inflamed-age-concerns-vp-harris-gets-his-nod",
+          "quote": "WASHINGTON (AP) — President Joe Biden dropped out of the 2024 race for the White House on Sunday, ending his bid for reelection after a disastrous debate with Donald Trump that raised doubts about the"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 45,
+      "usage": {
+        "model_calls": 27,
+        "prompt_tokens": 60641,
+        "completion_tokens": 13307,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 2
+      },
+      "model_calls": 27
+    },
+    {
+      "id": "HO-10",
+      "attempt": 1,
+      "claim": "Lionel Messi joined the Saudi club Al-Hilal in 2023.",
+      "passed": false,
+      "problems": [
+        "answer was inconclusive, expected disputed",
+        "kept 0 source(s), expected at least 2"
+      ],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 8,
+      "seconds": 44,
+      "usage": {
+        "model_calls": 13,
+        "prompt_tokens": 17185,
+        "completion_tokens": 4483,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 0
+      },
+      "model_calls": 13
+    },
+    {
+      "id": "HO-10",
+      "attempt": 2,
+      "claim": "Lionel Messi joined the Saudi club Al-Hilal in 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "neutral",
+          "title": "Leo Messi To Barca Latest Reports | Al Hilal Offer Accepted By Messi",
+          "url": "https://www.youtube.com/watch?v=O_qZv4LfRx8",
+          "quote": "Messi's father and agent Jorge Messi has reportedly accepted the offer from Saudi Arabian Club Al Hilal."
+        },
+        {
+          "position": "disputes",
+          "title": "Lionel Messi officially snubs Saudi's Al-Hilal for Inter Miami and MLS - Esquire Middle Ea",
+          "url": "https://www.esquireme.com/brief/lionel-messi-snubs-al-hilal-for-inter-miami",
+          "quote": "While Saudi football has been making some seismic moves in the last few days, it appears that the SPL has missed out on its greatest coup to-date (no offence, [Cristiano](https://www.esquireme.com/spo"
+        },
+        {
+          "position": "neutral",
+          "title": "Fabrizio Romano (@FabrizioRomano) on X",
+          "url": "https://t.co/OTYWIlEzNc",
+          "quote": "No more chances for Barcelona/Al Hilal despite trying to make it happen."
+        },
+        {
+          "position": "neutral",
+          "title": "Fabrizio Romano on X: \"🚨🚨 BREAKING: Lionel Messi to Inter Miami, here we go! The decision ",
+          "url": "https://twitter.com/FabrizioRomano/status/1666481587834220546?ref_src=twsrc%5Etfw",
+          "quote": "No more chances for Barcelona/Al Hilal despite trying to make it happen."
+        }
+      ],
+      "left_out": 10,
+      "seconds": 81,
+      "usage": {
+        "model_calls": 31,
+        "prompt_tokens": 48395,
+        "completion_tokens": 11111,
+        "search_calls": 4,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 14,
+        "archive_lookups": 1
+      },
+      "model_calls": 31
+    }
+  ]
+}

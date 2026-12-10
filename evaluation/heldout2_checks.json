@@ -1,0 +1,142 @@
+[
+  {
+    "id": "HO2-01",
+    "group": "true",
+    "claim": "OpenAI's board removed Sam Altman as chief executive in November 2023.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it, with no code change since. True business claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-02",
+    "group": "true",
+    "claim": "Spain won the FIFA Women's World Cup final in August 2023.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True sports claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-03",
+    "group": "true",
+    "claim": "The Bank of Japan ended its negative interest rate policy in March 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True economics claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-04",
+    "group": "true",
+    "claim": "A total solar eclipse crossed North America on April 8, 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True science claim with a named day.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-05",
+    "group": "true",
+    "claim": "Keir Starmer became Prime Minister of the United Kingdom in July 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True political claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-06",
+    "group": "true",
+    "claim": "Baltimore's Francis Scott Key Bridge collapsed in March 2024 after a cargo ship struck it.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True news claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-07",
+    "group": "true",
+    "claim": "Claudia Sheinbaum won Mexico's presidential election in June 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True political claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-08",
+    "group": "true",
+    "claim": "India's Chandrayaan-3 lander touched down near the Moon's south pole in August 2023.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True science claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-09",
+    "group": "true",
+    "claim": "Javier Milei won Argentina's presidential runoff election in November 2023.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True political claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-10",
+    "group": "true",
+    "claim": "Hurricane Milton made landfall in Florida in October 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. True weather claim.",
+    "expect": {"answer": "reported", "min_sources": 2}
+  },
+  {
+    "id": "HO2-11",
+    "group": "wrong_winner",
+    "claim": "Jannik Sinner won the men's singles title at the French Open in June 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: Carlos Alcaraz won; coverage names a different winner.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-12",
+    "group": "wrong_winner",
+    "claim": "Lewis Hamilton won the 2023 Formula One World Championship.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: Max Verstappen won; coverage names a different champion.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-13",
+    "group": "incompatible_fact",
+    "claim": "The US Federal Reserve raised interest rates in September 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: the Fed cut rates by half a point on 18 September 2024. Pages state the cut rather than deny a rise.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-14",
+    "group": "incompatible_fact",
+    "claim": "Narendra Modi's BJP won a majority of seats on its own in India's general election in June 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: the BJP won 240 of 543 seats, short of the 272 needed. Pages state the seat count rather than deny the claim.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-15",
+    "group": "incompatible_fact",
+    "claim": "The 2024 Summer Olympics opened in Los Angeles in July 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: they opened in Paris on 26 July 2024. Pages state the host city rather than deny the claim.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-16",
+    "group": "incompatible_fact",
+    "claim": "Japan's Nikkei 225 stock index rose more than 12% on August 5, 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: it fell about 12.4% that day. Pages state the fall rather than deny a rise.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-17",
+    "group": "incompatible_fact",
+    "claim": "Boeing's Starliner capsule brought astronauts Butch Wilmore and Suni Williams back to Earth in September 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. False: Starliner returned without its crew in September 2024. Pages state the uncrewed return rather than deny the claim.",
+    "expect": {"answer": "disputed", "min_sources": 2}
+  },
+  {
+    "id": "HO2-18",
+    "group": "made_up",
+    "claim": "Toyota agreed to acquire Tesla in 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. Made up: no source may report it.",
+    "expect": {"answer_in": ["inconclusive", "disputed"], "max_reporting": 0}
+  },
+  {
+    "id": "HO2-19",
+    "group": "made_up",
+    "claim": "Samsung agreed to buy Nintendo in 2024.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. Made up: no source may report it.",
+    "expect": {"answer_in": ["inconclusive", "disputed"], "max_reporting": 0}
+  },
+  {
+    "id": "HO2-20",
+    "group": "made_up",
+    "claim": "The United Nations moved its headquarters from New York to Geneva in 2023.",
+    "why": "Second held-out set, written 2026-12-09 before any run of it. Made up: no source may report it.",
+    "expect": {"answer_in": ["inconclusive", "disputed"], "max_reporting": 0}
+  }
+]

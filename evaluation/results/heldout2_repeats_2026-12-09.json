@@ -1,0 +1,2441 @@
+{
+  "what": "Second held-out set (evaluation/heldout2_checks.json) run twice more each on 2026-12-09, after its first run the same day, so each of its 20 claims has three runs. No code was changed between runs. BullsAI openai/gpt-oss-20b at temperature 0, Tavily search, form-default budgets, provider cache off (CLAIMGRAPH_CACHE=0).",
+  "command": "CLAIMGRAPH_CACHE=0 python -m claimgraph.evaluate --live-check evaluation/heldout2_checks.json --repeat 2",
+  "valid_runs": 40,
+  "void_runs": 0,
+  "passed": 40,
+  "pass_rate": 1.0,
+  "pass_interval_95": [
+    0.912,
+    1.0
+  ],
+  "median_seconds": 57.0,
+  "median_model_calls": 33.0,
+  "longest_seconds": 119,
+  "failures": "None: every run gave the expected answer.",
+  "page_level_errors": "In 4 runs on false claims the answer was correctly disputed, but 5 kept pages were read as supporting the false claim: HO2-11 attempt 1 (a Sinner article titled '...After French Open Win', about a match, not the title); HO2-12 attempt 2 (an 'alternative F1 championship' in which Hamilton wins a hypothetical title); HO2-13 attempt 2 (two pages saying the Fed raised rates at a September meeting, one from an unreliable site and one apparently about a later year); HO2-14 attempt 2 ('The BJP alone has won 240 seats', read as a majority of 543).",
+  "runs": [
+    {
+      "id": "HO2-01",
+      "attempt": 1,
+      "claim": "OpenAI's board removed Sam Altman as chief executive in November 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Medium",
+          "url": "https://andrei-zimin.medium.com/question-to-chatgpt-why-was-sam-altman-voted-out-of-office-8bcd4806d1a7",
+          "quote": "Same as most of us, I have no idea why [Sam Altman was removed as the CEO of OpenAI](https://www.cnn.com/2023/11/17/tech/sam-altman-departs-open-ai/index.html) on November 17, 2023."
+        },
+        {
+          "position": "supports",
+          "title": "Medium",
+          "url": "https://medium.com/@duanevalz/the-corporate-governance-failure-at-the-heart-of-sam-altmans-ouster-from-openai-cbdede5c7d21",
+          "quote": "On Friday, November 17, 2023, CEO and co-founder Sam Altman was unceremoniously fired from OpenAI by four members of the company’s non-profit board."
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI Board Removes CEO Sam Altman: Explore The Timeline Of Events",
+          "url": "https://www.searchenginejournal.com/openai-fires-ceo-sam-altman/501932",
+          "quote": "- On November 19, the OpenAI board removed Altman as CEO."
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI Board of Directors: Ilya Sutskever to Tasha McCauley, who removed Sam Altman as CEO",
+          "url": "https://www.cnbctv18.com/business/companies/openai-board-of-directors-ilya-sutskever-to-tasha-mccauley-who-removed-sam-altman-as-ceo-18355981.htm",
+          "quote": "OpenAI, the company that created the artificial intelligence chatbot ‘ChatGPT’ a year ago, [removed Sam Altman as its CEO](https://www.cnbctv18.com/business/companies/microsoft-backed-chat-gpt-maker-o"
+        },
+        {
+          "position": "supports",
+          "title": "Alicia Lyttle on Facebook: \"Well good morning! Sam's back! Here's the timeline of events (",
+          "url": "https://www.facebook.com/aliciarosettalyttle/posts/well-good-morning-sams-back-heres-the-timeline-of-events-generated-by-perplexity/10220028177009322",
+          "quote": "November 17, 2023 - Sam Altman was unexpectedly fired as OpenAI CEO"
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI brings back Sam Altman as CEO days after being fired | AP News",
+          "url": "https://apnews.com/article/altman-openai-chatgpt-31187f7f6eca8ff9d0eef7585aac6ace",
+          "quote": "The [ousted leader of ChatGPT maker OpenAI](https://apnews.com/article/altman-ai-chatgpt-leadership-microsoft-a110b173c3eff4a374992017f05cd45a) will return to the company that [fired him](https://apne"
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI announces leadership transition | OpenAI",
+          "url": "https://openai.com/blog/openai-announces-leadership-transition",
+          "quote": "The board of directors of OpenAI, Inc., the 501(c)(3) that acts as the overall governing body for all OpenAI activities, today announced that Sam Altman will depart as CEO and leave the board of direc"
+        },
+        {
+          "position": "supports",
+          "title": "Sam Altman, CEO of ChatGPT parent company Open AI, is out after board found he was ‘not co",
+          "url": "https://www.cnn.com/2023/11/17/tech/sam-altman-departs-open-ai/index.html",
+          "quote": "OpenAI, the company behind the viral chatbot ChatGPT, fired its CEO and founder, Sam Altman, on Friday."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 61,
+      "usage": {
+        "model_calls": 38,
+        "prompt_tokens": 74449,
+        "completion_tokens": 15924,
+        "search_calls": 2,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 4
+      },
+      "model_calls": 38,
+      "group": "true"
+    },
+    {
+      "id": "HO2-01",
+      "attempt": 2,
+      "claim": "OpenAI's board removed Sam Altman as chief executive in November 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Medium",
+          "url": "https://andrei-zimin.medium.com/question-to-chatgpt-why-was-sam-altman-voted-out-of-office-8bcd4806d1a7",
+          "quote": "Same as most of us, I have no idea why [Sam Altman was removed as the CEO of OpenAI](https://www.cnn.com/2023/11/17/tech/sam-altman-departs-open-ai/index.html) on November 17, 2023."
+        },
+        {
+          "position": "supports",
+          "title": "Sam Altman was ousted as CEO of OpenAI on November 17, 2023",
+          "url": "https://www.thebusinessdesk.com/northwest/news/2125479-sam-altman-was-ousted-as-ceo-of-openai-on-november-17-2023",
+          "quote": "Sam Altman was ousted as CEO of OpenAI on November 17, 2023 International | November 20 2023 | Ross Hamilton Write a comment Sam Altman was ousted as CEO of OpenAI on November 17, 2023."
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI Board Removes CEO Sam Altman: Explore The Timeline Of Events",
+          "url": "https://www.searchenginejournal.com/openai-fires-ceo-sam-altman/501932",
+          "quote": "- On November 19, the OpenAI board removed Altman as CEO."
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI brings back Sam Altman as CEO days after being fired | AP News",
+          "url": "https://apnews.com/article/altman-openai-chatgpt-31187f7f6eca8ff9d0eef7585aac6ace",
+          "quote": "The [ousted leader of ChatGPT maker OpenAI](https://apnews.com/article/altman-ai-chatgpt-leadership-microsoft-a110b173c3eff4a374992017f05cd45a) will return to the company that [fired him](https://apne"
+        },
+        {
+          "position": "supports",
+          "title": "Sam Altman: Ousted OpenAI boss to return days after being sacked",
+          "url": "https://www.bbc.com/news/business-67494165",
+          "quote": "Last week, the board decided to remove Mr Altman, which led to co-founder Greg Brockman's resignation, sending the star artificial intelligence (AI) company into chaos."
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI says Sam Altman exits as CEO after board loses confidence",
+          "url": "https://www.cnbc.com/2023/11/17/sam-altman-leaves-openai-mira-murati-appointed-interim-boss.html",
+          "quote": "OpenAI's board of directors [said Friday](https://openai.com/blog/openai-announces-leadership-transition) that Sam Altman will step down as CEO and will be replaced on an interim basis by technology c"
+        },
+        {
+          "position": "neutral",
+          "title": "OpenAI announces leadership transition | OpenAI",
+          "url": "https://openai.com/blog/openai-announces-leadership-transition",
+          "quote": "_Chief technology officer Mira Murati appointed interim CEO to lead OpenAI; Sam Altman departs the company._"
+        },
+        {
+          "position": "supports",
+          "title": "OpenAI’s nonprofit structure led to CEO Sam Altman's ouster | AP News",
+          "url": "https://apnews.com/article/openai-chatgpt-board-fired-sam-altman-dd6a15228fd11aa3b9bec2914c095271",
+          "quote": "This unique structure made it possible for four OpenAI board members — the company’s chief scientist, two outside tech entrepreneurs and an academic — to oust CEO Sam Altman on Friday."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 55,
+      "usage": {
+        "model_calls": 37,
+        "prompt_tokens": 67273,
+        "completion_tokens": 14969,
+        "search_calls": 2,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 3
+      },
+      "model_calls": 37,
+      "group": "true"
+    },
+    {
+      "id": "HO2-02",
+      "attempt": 1,
+      "claim": "Spain won the FIFA Women's World Cup final in August 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "2023 FIFA Women's World Cup final",
+          "url": "https://en.wikipedia.org/wiki/2023_FIFA_Women%27s_World_Cup_final",
+          "quote": "It took place in front of 75,784 supporters, and Spain won the final 1–0 through a goal from Olga Carmona, assisted by Mariona Caldentey."
+        },
+        {
+          "position": "supports",
+          "title": "Spain hoists the trophy after winning the 2023 FIFA Women's World Cup final",
+          "url": "https://www.youtube.com/watch?v=mIBTlvkOyCA",
+          "quote": "# Spain hoists the trophy after winning the 2023 FIFA Women's World Cup final"
+        },
+        {
+          "position": "supports",
+          "title": "Spain 1-0 England - FIFA Women's World Cup Final match centre | England Football",
+          "url": "https://www.englandfootball.com/england/womens-senior-team/fixtures-results/2023/england-women-v-spain-2023-fifa-world-cup-final-match-centre-report-sunday-20-august",
+          "quote": "**Olga Carmona’s sole strike handed England a heartbreaking FIFA Women’s World Cup final defeat as Spain sealed a 1-0 triumph in a tense encounter inside Stadium Australia.**"
+        },
+        {
+          "position": "supports",
+          "title": "Spain beat England 1-0 in final, win 2023 Women's World Cup - ESPN",
+          "url": "https://www.espn.com/soccer/story/_/id/38211636/2023-womens-world-cup-final-spain-vs-england-live-updates",
+          "quote": "After a month's worth of some wild results and memorable matches, it all came down to this and [Spain](https://www.espn.com/soccer/team?id=164) defeated [England](https://www.espn.com/soccer/team?id=4"
+        },
+        {
+          "position": "supports",
+          "title": "Spain vs. England Highlights | 2023 FIFA Women's World Cup Final",
+          "url": "https://www.youtube.com/watch?v=SETklkU1G8Y",
+          "quote": "one of three second half subs for Spain in his face maybe something here runners in the Box saved by herbs and the Wilder was cut across Greg was there up field hemp in the right looking across headed"
+        },
+        {
+          "position": "supports",
+          "title": "Spain vs. England highlights: La Roja wins 1-0, secures first World Cup title | FOX Sports",
+          "url": "https://www.foxsports.com/stories/soccer/womens-world-cup-2023-top-plays-spain-england",
+          "quote": "The [2023 FIFA Women's World Cup](https://www.foxsports.com/soccer/2023-fifa-womens-world-cup) came to a close Sunday ([on FOX and the FOX Sports app](https://www.foxsports.com/soccer/fifa-world-cup-w"
+        },
+        {
+          "position": "supports",
+          "title": "Every FIFA Women's World Cup winner from 1991 to present day",
+          "url": "https://www.fifa.com/en/tournaments/womens/womensworldcup/australia-new-zealand2023/articles/womens-world-cup-all-time-ranking-teams",
+          "quote": "A fifth name was added to the Women's World Cup history books after Australia & New Zealand 2023, with Spain claiming glory following a dominant display against England in the final, with the 1-0 scor"
+        },
+        {
+          "position": "supports",
+          "title": "Ticketing information for the FIFA Women's World Cup Australia & New Zealand 2023™",
+          "url": "https://www.fifa.com/fifaplus/en/tournaments/womens/womensworldcup/australia-new-zealand2023/tickets",
+          "quote": "Congratulations to England & Spain on making their first FIFA Women’s World Cup final and congratulations to Spain on winning their first FIFA Women’s World Cup title."
+        }
+      ],
+      "left_out": 4,
+      "seconds": 113,
+      "usage": {
+        "model_calls": 37,
+        "prompt_tokens": 76121,
+        "completion_tokens": 19896,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 12,
+        "archive_lookups": 2
+      },
+      "model_calls": 37,
+      "group": "true"
+    },
+    {
+      "id": "HO2-02",
+      "attempt": 2,
+      "claim": "Spain won the FIFA Women's World Cup final in August 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "2023 FIFA Women's World Cup final",
+          "url": "https://en.wikipedia.org/wiki/2023_FIFA_Women%27s_World_Cup_final",
+          "quote": "It took place in front of 75,784 supporters, and Spain won the final 1–0 through a goal from Olga Carmona, assisted by Mariona Caldentey."
+        },
+        {
+          "position": "supports",
+          "title": "Spain beat England 1-0 in final, win 2023 Women's World Cup - ESPN",
+          "url": "https://www.espn.com/soccer/story/_/id/38211636/2023-womens-world-cup-final-spain-vs-england-live-updates",
+          "quote": "After a month's worth of some wild results and memorable matches, it all came down to this and [Spain](https://www.espn.com/soccer/team?id=164) defeated [England](https://www.espn.com/soccer/team?id=4"
+        },
+        {
+          "position": "supports",
+          "title": "Spain wins its first Women's World Cup title, beating England 1-0 | AP News",
+          "url": "https://apnews.com/article/womens-world-cup-final-spain-england-match-summary-232025b71703e9acde0ae39addb16c10",
+          "quote": "Spain won its first Women’s World Cup title less than a year after a player rebellion, holding off England 1-0 on Sunday after Olga Carmona’s first-half goal."
+        },
+        {
+          "position": "supports",
+          "title": "Spain win historic FIFA Women’s World Cup final against England",
+          "url": "https://www.nbcnews.com/news/sports/live-blog/womens-world-cup-final-fifa-england-team-spain-rcna100642",
+          "quote": "- Spain have won the World Cup, defeating England 1-0."
+        },
+        {
+          "position": "supports",
+          "title": "Ona Batlle interview | Spain v England | FIFA Women's World Cup 2023 final",
+          "url": "https://www.fifa.com/en/tournaments/womens/womensworldcup/australia-new-zealand2023/articles/spain-england-womens-world-cup-final-ona-batlle",
+          "quote": "*   **Spain crowned Women's World Cup champions for first time**"
+        },
+        {
+          "position": "supports",
+          "title": "Spain vs England 1-0: Women’s World Cup 2023 final – as it happened | Women's World Cup Ne",
+          "url": "https://www.aljazeera.com/amp/sports/liveblog/2023/8/20/live-spain-vs-england-womens-world-cup-2023-final-build-up",
+          "quote": "*Al the updates as Spain beat England 1-0 to win their first Women’s World Cup title at Stadium Australia, Sydney.*"
+        },
+        {
+          "position": "supports",
+          "title": "Women's World Cup final, score: Spain wins over England 1-0 | wzzm13.com",
+          "url": "https://www.wzzm13.com/article/sports/soccer/world-cup/spain-wins-its-first-womens-world-cup-title-beating-england/507-4c4cfec2-c2e4-4436-9894-446f1e294684",
+          "quote": "SYDNEY, NSW — Spain was celebrating its first [Women's World Cup](https://apnews.com/hub/fifa-womens-world-cup) trophy Sunday after an impressive display proved too much for England in a 1-0 victory f"
+        },
+        {
+          "position": "supports",
+          "title": "Highlights from Spain’s 1-0 victory over England to win the 2023 Women’s World Cup | CNN",
+          "url": "https://www.cnn.com/sport/live-news/england-spain-womens-world-cup-final/index.html",
+          "quote": "Against the odds and amid a backdrop of turmoil, Spain reached the pinnacle in Sydney on Sunday, beating England 1-0 to win the Women’s World Cup for the first time."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 47,
+      "usage": {
+        "model_calls": 28,
+        "prompt_tokens": 69047,
+        "completion_tokens": 11791,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 4
+      },
+      "model_calls": 28,
+      "group": "true"
+    },
+    {
+      "id": "HO2-03",
+      "attempt": 1,
+      "claim": "The Bank of Japan ended its negative interest rate policy in March 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Japan ends its negative interest-rate policy",
+          "url": "https://www.franklintempleton.lu/articles/2024/equity/japan-ends-its-negative-interest-rate-policy",
+          "quote": "The Bank of Japan (BoJ) ended its negative interest rate policy (NIRP) and raised rates by 10 basis points to a range of 0.0%–0.1% on March 19, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "Bank of Japan ends the world's only negative rates regime in a historic move",
+          "url": "https://www.nbcnews.com/news/world/bank-japan-hikes-rates-first-time-17-years-abolishes-yield-curve-contr-rcna144004",
+          "quote": "[Japan](https://www.nbcnews.com/news/world/countering-china-us-sees-growing-role-japan-rcna143334)’s central bank raised interest rates on Tuesday for the first time since 2007, ending the world’s las"
+        },
+        {
+          "position": "supports",
+          "title": "Bank of Japan ends era of negative interest rates for the first time in 17 years in a hist",
+          "url": "https://www.youtube.com/watch?v=aXn7S65KuWg",
+          "quote": "[0:00] the boj has officially ended its negative interest rate policy these are lines that are coming through the overnight core rate has been shifted to"
+        },
+        {
+          "position": "supports",
+          "title": "Japan ends the world’s greatest monetary-policy experiment",
+          "url": "https://www.economist.com/finance-and-economics/2024/03/19/japan-ends-the-worlds-greatest-monetary-policy-experiment",
+          "quote": "The bank raised its interest-rate target on overnight loans for the first time since 2007, from between minus 0.1% and zero to between zero and 0.1%, becoming the last central bank to scrap its negati"
+        },
+        {
+          "position": "supports",
+          "title": "BOJ ends the world's only negative rates regime in a landmark move",
+          "url": "https://www.cnbc.com/2024/03/19/bank-of-japan-boj-march-2024-policy-decision-mpm-meeting.html",
+          "quote": "Japan's central bank raised interest rates on Tuesday for the first time since 2007, ending the world's only negative rates regime and other unconventional policy easing measures enacted over the cour"
+        },
+        {
+          "position": "supports",
+          "title": "BOJ’s Exit, Struggling with its Enormous Balance Sheet | Japan Center for Economic Researc",
+          "url": "https://www.jcer.or.jp/english/bojs-exit-struggling-with-its-enormous-balance-sheet",
+          "quote": "The Bank of Japan (BOJ) lifted the negative interest rates that had persisted for 8 years and 2 months in the Monetary Policy Meetings (MPMs) held on March 18th and 19th."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 42,
+      "usage": {
+        "model_calls": 28,
+        "prompt_tokens": 45371,
+        "completion_tokens": 8950,
+        "search_calls": 3,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 7,
+        "archive_lookups": 2
+      },
+      "model_calls": 28,
+      "group": "true"
+    },
+    {
+      "id": "HO2-03",
+      "attempt": 2,
+      "claim": "The Bank of Japan ended its negative interest rate policy in March 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Japan ends its negative interest-rate policy",
+          "url": "https://www.franklintempleton.lu/articles/2024/equity/japan-ends-its-negative-interest-rate-policy",
+          "quote": "The Bank of Japan (BoJ) ended its negative interest rate policy (NIRP) and raised rates by 10 basis points to a range of 0.0%–0.1% on March 19, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "BOJ ends the world's only negative rates regime in a landmark move",
+          "url": "https://www.cnbc.com/2024/03/19/bank-of-japan-boj-march-2024-policy-decision-mpm-meeting.html",
+          "quote": "Japan's central bank raised interest rates on Tuesday for the first time since 2007, ending the world's only negative rates regime and other unconventional policy easing measures enacted over the cour"
+        },
+        {
+          "position": "supports",
+          "title": "Bank of Japan ends era of negative interest rates for the first time in 17 years in a hist",
+          "url": "https://www.youtube.com/watch?v=aXn7S65KuWg",
+          "quote": "[0:00] the boj has officially ended its negative interest rate policy these are lines that are coming through the overnight core rate has been shifted to"
+        },
+        {
+          "position": "supports",
+          "title": "Japan ends the world’s greatest monetary-policy experiment",
+          "url": "https://www.economist.com/finance-and-economics/2024/03/19/japan-ends-the-worlds-greatest-monetary-policy-experiment",
+          "quote": "The bank raised its interest-rate target on overnight loans for the first time since 2007, from between minus 0.1% and zero to between zero and 0.1%, becoming the last central bank to scrap its negati"
+        },
+        {
+          "position": "supports",
+          "title": "Bank Of Japan Ends Negative Interest Rate Policy | Global Finance Magazine",
+          "url": "https://gfmag.com/economics-policy-regulation/bank-of-japan-ends-negative-interest-rate-policy",
+          "quote": "After years of unconventional monetary easing, the central bank ended negative interest rates."
+        },
+        {
+          "position": "supports",
+          "title": "BOJ’s Exit, Struggling with its Enormous Balance Sheet | Japan Center for Economic Researc",
+          "url": "https://www.jcer.or.jp/english/bojs-exit-struggling-with-its-enormous-balance-sheet",
+          "quote": "The Bank of Japan (BOJ) lifted the negative interest rates that had persisted for 8 years and 2 months in the Monetary Policy Meetings (MPMs) held on March 18th and 19th."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 50,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 48349,
+        "completion_tokens": 11982,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 7,
+        "archive_lookups": 2
+      },
+      "model_calls": 30,
+      "group": "true"
+    },
+    {
+      "id": "HO2-04",
+      "attempt": 1,
+      "claim": "A total solar eclipse crossed North America on April 8, 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Total Solar Eclipse on 8 April 2024 (Great North American Eclipse )",
+          "url": "https://www.timeanddate.com/eclipse/solar/2024-april-8",
+          "quote": "The **path of totality** for this [total solar eclipse](https://www.timeanddate.com/eclipse/total-solar-eclipse.html) ran through **Mexico**, **the United States**, and **Canada**."
+        },
+        {
+          "position": "supports",
+          "title": "April 8, 2024 Total Eclipse",
+          "url": "https://www.weather.gov/buf/totaleclipse",
+          "quote": "On Monday April 8, 2024 a total solar eclipse will cross North America."
+        },
+        {
+          "position": "supports",
+          "title": "Total Solar Eclipse Information - April 8, 2024",
+          "url": "https://www.weather.gov/dtx/SolarEclipse2024",
+          "quote": "On Monday, April 8, 2024, a total solar eclipse will cross North America."
+        },
+        {
+          "position": "supports",
+          "title": "LIVE: Total Solar Eclipse (Great North American Eclipse) - April 8, 2024",
+          "url": "https://www.youtube.com/watch?v=P9M_e3JbpLY",
+          "quote": "The narrow path of totality—where the Moon covers the Sun completely, causing a total eclipse—ran through Mexico (from Sinaloa to Coahuila), the US (from Texas to Maine), and Canada (from Ontario to N"
+        },
+        {
+          "position": "supports",
+          "title": "Solar eclipse 2024: When is it and how to view the eclipse in America | The Independent",
+          "url": "https://www.the-independent.com/travel/north-america/usa/how-to-watch-solar-eclipse-2024-map-b2523126.html",
+          "quote": "On 8 April 2024, a total solar eclipse will sweep across [North America](/travel/north-america), providing an astronomical experience in many alluring locations."
+        },
+        {
+          "position": "supports",
+          "title": "Where & When | Eclipse 2024 Tabs – NASA Solar System Exploration",
+          "url": "https://solarsystem.nasa.gov/2024-tabs/where-when",
+          "quote": "The April 8, 2024, total solar eclipse will begin over the South Pacific Ocean and will cross North America, passing over Mexico, United States, and Canada."
+        },
+        {
+          "position": "supports",
+          "title": "8 Apr 2024 – Total Solar Eclipse in the United States",
+          "url": "https://www.timeanddate.com/eclipse/in/usa?iso=20240408",
+          "quote": "| Local Type: | Total Solar Eclipse, in United States |"
+        },
+        {
+          "position": "supports",
+          "title": "LIVE Stream: Total Solar Eclipse April 2024",
+          "url": "https://www.timeanddate.com/live/eclipse-solar-2024-april-8",
+          "quote": "Seven years on from [the last Great American Eclipse](https://www.timeanddate.com/eclipse/solar/2017-august-21), totality returns to the continent of North America."
+        }
+      ],
+      "left_out": 7,
+      "seconds": 104,
+      "usage": {
+        "model_calls": 46,
+        "prompt_tokens": 89450,
+        "completion_tokens": 17959,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 15,
+        "archive_lookups": 6
+      },
+      "model_calls": 46,
+      "group": "true"
+    },
+    {
+      "id": "HO2-04",
+      "attempt": 2,
+      "claim": "A total solar eclipse crossed North America on April 8, 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Solar eclipse live stream: Total solar eclipse streaks across 15 US states Monday, April 8",
+          "url": "https://abc7.com/post/total-solar-eclipse-live-stream-streaks-across-15-us-states-monday-april-8/14623557",
+          "quote": "A total solar eclipse came to North America on Monday, April 8."
+        },
+        {
+          "position": "supports",
+          "title": "LIVE: Total Solar Eclipse (Great North American Eclipse) - April 8, 2024",
+          "url": "https://www.youtube.com/watch?v=P9M_e3JbpLY",
+          "quote": "The narrow path of totality—where the Moon covers the Sun completely, causing a total eclipse—ran through Mexico (from Sinaloa to Coahuila), the US (from Texas to Maine), and Canada (from Ontario to N"
+        },
+        {
+          "position": "supports",
+          "title": "In pictures: A total solar eclipse races across North America as clouds blight view for so",
+          "url": "https://www.france24.com/en/americas/20240408-total-solar-eclipse-races-across-north-america-clouds-blight-view-for-some",
+          "quote": "A chilly, midday darkness fell across North America on Monday as a total solar eclipse began its race across the continent, thrilling those lucky enough to behold the spectacle through clear skies."
+        },
+        {
+          "position": "supports",
+          "title": "Where & When | Eclipse 2024 Tabs – NASA Solar System Exploration",
+          "url": "https://solarsystem.nasa.gov/2024-tabs/where-when",
+          "quote": "The April 8, 2024, total solar eclipse will begin over the South Pacific Ocean and will cross North America, passing over Mexico, United States, and Canada."
+        },
+        {
+          "position": "supports",
+          "title": "Pearland kindergartners on Monday's eclipse: 'It looks like a banana'",
+          "url": "https://abc13.com/total-solar-eclipse-kindergartners-reaction-silverlake-elementary-pearland-texas/14635213/",
+          "quote": "Millions of Americans looked up to the skies today to witness a rare total solar eclipse."
+        }
+      ],
+      "left_out": 5,
+      "seconds": 70,
+      "usage": {
+        "model_calls": 25,
+        "prompt_tokens": 39227,
+        "completion_tokens": 9718,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 1
+      },
+      "model_calls": 25,
+      "group": "true"
+    },
+    {
+      "id": "HO2-05",
+      "attempt": 1,
+      "claim": "Keir Starmer became Prime Minister of the United Kingdom in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Labour Party (UK)",
+          "url": "https://en.wikipedia.org/wiki/Labour_Party_(UK)",
+          "quote": "Starmer succeeded Rishi Sunak as prime minister on 5 July 2024, becoming the first Labour prime minister since Gordon Brown in 2010 and the first one to win a general election since Tony Blair in 2005"
+        },
+        {
+          "position": "supports",
+          "title": "8 facts about Sir Keir Starmer | Sky HISTORY UK TV Channel",
+          "url": "https://www.history.co.uk/articles/keir-starmer-facts",
+          "quote": "On 5th July 2024, Sir Keir Starmer became the 58th Prime Minister of the United Kingdom, taking over from the incumbent Rishi Sunak."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer confirmed as Britain's new prime minister after Labour Party’s decisive win",
+          "url": "https://www.nbcnews.com/news/world/live-blog/uk-general-election-live-results-britain-starmer-win-labour-rcna160339",
+          "quote": "* [Keir Starmer](https://www.nbcnews.com/news/world/uk-general-election-keir-starmer-labour-party-prime-minister-sunak-rcna157473) has met with King Charles at Buckingham Palace and officially accepte"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer - Kids | Britannica Kids | Homework Help",
+          "url": "https://kids.britannica.com/kids/article/Keir-Starmer/701686",
+          "quote": "![Keir Starmer gives his first speech as prime minister of the United Kingdom on July 5, 2024.](https://cdn.britannica.com/40/259340-004-C15DD69A.jpg)In 1987 Starmer began working as a barrister in Lo"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer becomes new U.K. prime minister after Labour Party's landslide victory",
+          "url": "https://www.youtube.com/watch?v=Vo4pWph_Y78",
+          "quote": "Keir Starmer became Britain's new prime minister after meeting with King Charles III and Rishi Sunak's resignation."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer: 58th Prime Minister of UK, 6 July, News",
+          "url": "https://chronicleindia.in/current-affairs/11959-keir-starmer-58th-prime-minister-of-uk",
+          "quote": "## On July 5th, 2024, Keir Starmer became the 58th Prime Minister of UK, the first leader from the center-left party to win a U.K. national election since Tony Blair, who won three in a row starting i"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer's first speech as Prime Minister: 5 July 2024 - GOV.UK",
+          "url": "https://www.gov.uk/government/speeches/keir-starmers-first-speech-as-prime-minister-5-july-2024",
+          "quote": "Keir Starmer gave his first speech as Prime Minister on the steps of Downing Street."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer - Former Prime Minister of the United Kingdom",
+          "url": "https://linkedin.com/in/keir-starmer",
+          "quote": "[10 Downing Street](https://www.linkedin.com/company/10-downing-street) · July 2024 - July 2026 · 2 years 1 month"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 48,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 63033,
+        "completion_tokens": 14144,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 36,
+      "group": "true"
+    },
+    {
+      "id": "HO2-05",
+      "attempt": 2,
+      "claim": "Keir Starmer became Prime Minister of the United Kingdom in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Labour Party (UK)",
+          "url": "https://en.wikipedia.org/wiki/Labour_Party_(UK)",
+          "quote": "Starmer succeeded Rishi Sunak as prime minister on 5 July 2024, becoming the first Labour prime minister since Gordon Brown in 2010 and the first one to win a general election since Tony Blair in 2005"
+        },
+        {
+          "position": "supports",
+          "title": "8 facts about Sir Keir Starmer | Sky HISTORY UK TV Channel",
+          "url": "https://www.history.co.uk/articles/keir-starmer-facts",
+          "quote": "On 5th July 2024, Sir Keir Starmer became the 58th Prime Minister of the United Kingdom, taking over from the incumbent Rishi Sunak."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer confirmed as Britain's new prime minister after Labour Party’s decisive win",
+          "url": "https://www.nbcnews.com/news/world/live-blog/uk-general-election-live-results-britain-starmer-win-labour-rcna160339",
+          "quote": "* [Keir Starmer](https://www.nbcnews.com/news/world/uk-general-election-keir-starmer-labour-party-prime-minister-sunak-rcna157473) has met with King Charles at Buckingham Palace and officially accepte"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer - Kids | Britannica Kids | Homework Help",
+          "url": "https://kids.britannica.com/kids/article/Keir-Starmer/701686",
+          "quote": "![Keir Starmer gives his first speech as prime minister of the United Kingdom on July 5, 2024.](https://cdn.britannica.com/40/259340-004-C15DD69A.jpg)In 1987 Starmer began working as a barrister in Lo"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer becomes new U.K. prime minister after Labour Party's landslide victory",
+          "url": "https://www.youtube.com/watch?v=Vo4pWph_Y78",
+          "quote": "Keir Starmer became Britain's new prime minister after meeting with King Charles III and Rishi Sunak's resignation."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer: 58th Prime Minister of UK, 6 July, News",
+          "url": "https://chronicleindia.in/current-affairs/11959-keir-starmer-58th-prime-minister-of-uk",
+          "quote": "## On July 5th, 2024, Keir Starmer became the 58th Prime Minister of UK, the first leader from the center-left party to win a U.K. national election since Tony Blair, who won three in a row starting i"
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer's first speech as Prime Minister: 5 July 2024 - GOV.UK",
+          "url": "https://www.gov.uk/government/speeches/keir-starmers-first-speech-as-prime-minister-5-july-2024",
+          "quote": "Keir Starmer gave his first speech as Prime Minister on the steps of Downing Street."
+        },
+        {
+          "position": "supports",
+          "title": "Keir Starmer - Former Prime Minister of the United Kingdom",
+          "url": "https://linkedin.com/in/keir-starmer",
+          "quote": "[10 Downing Street](https://www.linkedin.com/company/10-downing-street) · July 2024 - July 2026 · 2 years 1 month"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 43,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 63033,
+        "completion_tokens": 13491,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 36,
+      "group": "true"
+    },
+    {
+      "id": "HO2-06",
+      "attempt": 1,
+      "claim": "Baltimore's Francis Scott Key Bridge collapsed in March 2024 after a cargo ship struck it.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Contact of Containership Dali with the Francis Scott Key Bridge and ...",
+          "url": "https://www.ntsb.gov/investigations/Documents/DCA24MM031_PreliminaryReport%203.pdf",
+          "quote": "A portion of the bridge subsequently collapsed into the river, and portions of the deck and the truss spans collapsed onto the vessel’s forward deck (see figure 1)."
+        },
+        {
+          "position": "supports",
+          "title": "Design of Baltimore's new bridge may take inspiration from newer U.S. structures : NPR",
+          "url": "https://www.npr.org/2024/05/03/1248429399/baltimore-maryland-francis-scott-key-bridge-cable-stayed-steel-truss",
+          "quote": "But in the decades since, a more modern design that has gained favor could replace the span that was destroyed in March when a cargo ship struck it."
+        },
+        {
+          "position": "supports",
+          "title": "Francis Scott Key Bridge collapse - Simple English Wikipedia, the free encyclopedia",
+          "url": "https://simple.wikipedia.org/wiki/Francis_Scott_Key_Bridge_collapse",
+          "quote": "On March 26, 2024, at 01:27 [EDT](https://simple.wikipedia.org/wiki/Eastern_Time_Zone) (05:27 [UTC](https://simple.wikipedia.org/wiki/UTC)), the main parts of the [Francis Scott Key Bridge](https://si"
+        },
+        {
+          "position": "supports",
+          "title": "March 26, 2024 - Baltimore Key Bridge collapses after ship collision | CNN",
+          "url": "https://www.cnn.com/us/live-news/baltimore-bridge-collapse-03-26-24-intl-hnk",
+          "quote": "Six people, who were believed to be part of a road construction crew, are [presumed dead](https://www.cnn.com/us/live-news/baltimore-bridge-collapse-03-26-24-intl-hnk/h_3d0fb0bc1d7f840a325725860ca1f45"
+        },
+        {
+          "position": "supports",
+          "title": "Francis Scott Key Bridge Collapse Litigation - DiCello Levitt",
+          "url": "https://dicellolevitt.com/case-study/baltimore-bridge-collapse",
+          "quote": "On March 26, 2024, the Francis Scott Key Bridge in Baltimore, Maryland, collapsed after the cargo ship MV Dali lost power while beginning to transit the bridge and struck the structure."
+        },
+        {
+          "position": "supports",
+          "title": "The Francis Scott Key Bridge in Baltimore collapses after a ship crashed into it : NPR",
+          "url": "https://www.npr.org/2024/03/26/1240857704/francis-scott-key-bridge-collapse-baltimore",
+          "quote": "The bridge, which is part of Interstate 695, collapsed around 1:30 a.m. when it was [struck by a massive cargo vessel](https://www.npr.org/1240914033) named the Dali."
+        },
+        {
+          "position": "supports",
+          "title": "The Francis Scott Key Bridge Collapse - Be Structural",
+          "url": "https://www.bestructural.com/the-francis-scott-key-bridge-collapse",
+          "quote": "On March 26, 2024, at 1:28 am, a cargo (container) ship struck one of the Francis Scott Key Bridge’s main piers; with the three Northeast approach spans and the main span collapsing into the Patapsco "
+        },
+        {
+          "position": "neutral",
+          "title": "The Response to the Francis Scott Key Bridge Collapse on March 26, 2024 | US Department of",
+          "url": "https://www.transportation.gov/response-francis-scott-key-bridge-collapse-march-26-2024",
+          "quote": "On March 26, 2024, the day of the collapse, FHWA met with the National Transportation Liaisons from the U.S. Army Corps of Engineers, U.S. Coast Guard, U.S. Fish and Wildlife Service, the National Oce"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 57,
+      "usage": {
+        "model_calls": 31,
+        "prompt_tokens": 79799,
+        "completion_tokens": 15091,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 3
+      },
+      "model_calls": 31,
+      "group": "true"
+    },
+    {
+      "id": "HO2-06",
+      "attempt": 2,
+      "claim": "Baltimore's Francis Scott Key Bridge collapsed in March 2024 after a cargo ship struck it.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Francis Scott Key Bridge collapse",
+          "url": "https://en.wikipedia.org/wiki/Francis_Scott_Key_Bridge_collapse",
+          "quote": "On March 26, 2024, the main spans and the three nearest northeast approach spans of the Francis Scott Key Bridge across the Patapsco River in the Baltimore metropolitan area of Maryland, United States"
+        },
+        {
+          "position": "supports",
+          "title": "Video Shows Explosion on Baltimore's Francis Scott Key Bridge Before It Collapsed? | Snope",
+          "url": "https://www.snopes.com/fact-check/francis-scott-key-bridge-explosion",
+          "quote": "In the early hours of March 26, 2024, the Francis Scott Key Bridge in Baltimore, Maryland, collapsed after being struck by a container ship, according to credible news sources such as the [Baltimore S"
+        },
+        {
+          "position": "supports",
+          "title": "Francis Scott Key Bridge (Baltimore)",
+          "url": "https://simple.wikipedia.org/wiki/Francis_Scott_Key_Bridge_(Baltimore)",
+          "quote": "On March 26, 2024, at 01:27 EDT (05:27 UTC), the bridge's center span collapsed after the Singaporean container ship Dali collided with one of the bridge's pillars."
+        },
+        {
+          "position": "supports",
+          "title": "Photos, video show collapse of Baltimore's Francis Scott Key Bridge after cargo ship colli",
+          "url": "https://www.yahoo.com/news/photos-video-show-collapse-baltimores-105104138.html",
+          "quote": "The [Francis Scott Key Bridge](https://www.yahoo.com/news/baltimore-bridge-partially-collapses-collusion-075148049.html) in Baltimore, Maryland collapsed Tuesday into the Patapsco River after it was s"
+        },
+        {
+          "position": "supports",
+          "title": "Francis Scott Key Bridge collapse - Simple English Wikipedia, the free encyclopedia",
+          "url": "https://simple.wikipedia.org/wiki/Francis_Scott_Key_Bridge_collapse",
+          "quote": "On March 26, 2024, at 01:27 [EDT](https://simple.wikipedia.org/wiki/Eastern_Time_Zone) (05:27 [UTC](https://simple.wikipedia.org/wiki/UTC)), the main parts of the [Francis Scott Key Bridge](https://si"
+        },
+        {
+          "position": "supports",
+          "title": "PHOTOS: Baltimore bridge collapses after cargo ship rams into overpass",
+          "url": "https://www.cbsnews.com/miami/pictures/baltimore-francis-scott-key-bridge-collapses-cargo-ship-overpass",
+          "quote": "The bridge collapsed early March 26 after being struck by the Singapore-flagged Dali."
+        },
+        {
+          "position": "supports",
+          "title": "Baltimore Key Bridge collapse - in pictures",
+          "url": "https://www.bbc.com/news/in-pictures-68664339",
+          "quote": "**In the early hours of Tuesday, the Francis Scott Key Bridge in Baltimore collapsed into the Patapsco River after a container ship crashed into it.**"
+        },
+        {
+          "position": "supports",
+          "title": "Baltimore Key bridge collapse: 6 presumed dead, search resumes Wednesday | AP News",
+          "url": "https://apnews.com/article/baltimore-bridge-collapse-53169b379820032f832de4016c655d1b",
+          "quote": "BALTIMORE (AP) — A cargo ship lost power and rammed into a major bridge in Baltimore early Tuesday, destroying the span in a matter of seconds and plunging it into the river in a terrifying collapse t"
+        }
+      ],
+      "left_out": 0,
+      "seconds": 47,
+      "usage": {
+        "model_calls": 29,
+        "prompt_tokens": 68331,
+        "completion_tokens": 10511,
+        "search_calls": 3,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 4
+      },
+      "model_calls": 29,
+      "group": "true"
+    },
+    {
+      "id": "HO2-07",
+      "attempt": 1,
+      "claim": "Claudia Sheinbaum won Mexico's presidential election in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Mexico’s 2024 Elections",
+          "url": "https://www.congress.gov/crs-product/IN12356",
+          "quote": "MORENA's candidate, Claudia Sheinbaum, won the presidential race by more than 30 percentage points."
+        },
+        {
+          "position": "supports",
+          "title": "Mexico election 2024 results updates: Claudia Sheinbaum wins presidency | Elections News |",
+          "url": "https://www.aljazeera.com/amp/news/liveblog/2024/6/3/mexico-election-2024-results-live-will-sheinbaum-win-the-presidency",
+          "quote": "- The official quick count from the INE has projected [Claudia Sheinbaum](https://www.aljazeera.com/news/2024/5/29/who-is-claudia-sheinbaum-the-frontrunner-in-mexicos-presidential-race) as the winner "
+        },
+        {
+          "position": "supports",
+          "title": "Mexico elects Sheinbaum as first woman president",
+          "url": "https://www.bbc.com/news/articles/cp4475gwny1o",
+          "quote": "**Claudia Sheinbaum has been elected as Mexico's first female president, in a historic landslide win.**"
+        },
+        {
+          "position": "supports",
+          "title": "Leftist Claudia Sheinbaum Wins Landslide Victory in Mexico Presidential Election | Truthou",
+          "url": "https://truthout.org/articles/claudia-sheinbaum-wins-landslide-victory-in-mexico-presidential-election",
+          "quote": "Exit polls and the party’s own internal numbers indicated that Sheinbaum had not only beaten her opponent Xóchitl Gálvez, who ran on behalf of a hodgepodge opposition coalition that brought together h"
+        },
+        {
+          "position": "supports",
+          "title": "Mexico, López Obrador, and Sheinbaum's presidential victory | Brookings",
+          "url": "https://www.brookings.edu/articles/mexico-lopez-obrador-and-sheinbaums-presidential-victory",
+          "quote": "Sheinbaum was elected with nearly [60% of the popular vote](https://www.nmas.com.mx/nacional/politica/resultados-elecciones-2024/), dwarfing her two rival candidates."
+        },
+        {
+          "position": "supports",
+          "title": "Claudia Sheinbaum: The Most Powerful Woman in the World?",
+          "url": "https://www.csis.org/analysis/claudia-sheinbaum-most-powerful-woman-world",
+          "quote": "Mexico’s June 2 elections not only yielded an overwhelming and historic victory for Claudia Sheinbaum, but they also laid the foundation for her path to govern without many barriers for the next three"
+        },
+        {
+          "position": "supports",
+          "title": "Mexico Presidential Election Results: Claudia Sheinbaum Wins to Become First Female Leader",
+          "url": "https://foreignpolicy.com/2024/06/03/mexico-presidential-election-results-sheinbaum-morena-amlo",
+          "quote": "Former Mexico City Mayor Claudia Sheinbaum won Mexico’s presidential election on Sunday, becoming the [first woman](https://www.cbsnews.com/news/mexico-first-female-president-claudia-sheinbaum/) and f"
+        },
+        {
+          "position": "supports",
+          "title": "Claudia Sheinbaum elected Mexico’s first female president, preliminary results show | CNN",
+          "url": "https://edition.cnn.com/2024/06/03/americas/mexico-election-result-first-female-president-intl-hnk",
+          "quote": "Mexico has elected its first female president, with preliminary results showing [Claudia Sheinbaum](https://cnn.com/2024/06/03/americas/mexico-claudia-sheinbaum-profile-intl-hnk/index.html), a climate"
+        }
+      ],
+      "left_out": 1,
+      "seconds": 51,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 87570,
+        "completion_tokens": 11876,
+        "search_calls": 3,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 30,
+      "group": "true"
+    },
+    {
+      "id": "HO2-07",
+      "attempt": 2,
+      "claim": "Claudia Sheinbaum won Mexico's presidential election in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Mexico’s 2024 Elections",
+          "url": "https://www.congress.gov/crs-product/IN12356",
+          "quote": "MORENA's candidate, Claudia Sheinbaum, won the presidential race by more than 30 percentage points."
+        },
+        {
+          "position": "supports",
+          "title": "Mexico election 2024 results updates: Claudia Sheinbaum wins presidency | Elections News |",
+          "url": "https://www.aljazeera.com/amp/news/liveblog/2024/6/3/mexico-election-2024-results-live-will-sheinbaum-win-the-presidency",
+          "quote": "*Official quick count shows Claudia Sheinbaum beat rival Xochitl Galvez in race to succeed Lopez Obrador.*"
+        },
+        {
+          "position": "supports",
+          "title": "Mexico elects Sheinbaum as first woman president",
+          "url": "https://www.bbc.com/news/articles/cp4475gwny1o",
+          "quote": "**Claudia Sheinbaum has been elected as Mexico's first female president, in a historic landslide win.**"
+        },
+        {
+          "position": "supports",
+          "title": "Leftist Claudia Sheinbaum Wins Landslide Victory in Mexico Presidential Election | Truthou",
+          "url": "https://truthout.org/articles/claudia-sheinbaum-wins-landslide-victory-in-mexico-presidential-election",
+          "quote": "The landslide victory actually means Sheinbaum has received the highest vote percentage in Mexico’s democratic history, outpacing even her predecessor and mentor, López Obrador, who similarly won by a"
+        },
+        {
+          "position": "supports",
+          "title": "Mexico, López Obrador, and Sheinbaum's presidential victory | Brookings",
+          "url": "https://www.brookings.edu/articles/mexico-lopez-obrador-and-sheinbaums-presidential-victory",
+          "quote": "Sheinbaum was elected with nearly [60% of the popular vote](https://www.nmas.com.mx/nacional/politica/resultados-elecciones-2024/), dwarfing her two rival candidates."
+        },
+        {
+          "position": "supports",
+          "title": "Claudia Sheinbaum: The Most Powerful Woman in the World?",
+          "url": "https://www.csis.org/analysis/claudia-sheinbaum-most-powerful-woman-world",
+          "quote": "Mexico’s June 2 elections not only yielded an overwhelming and historic victory for Claudia Sheinbaum, but they also laid the foundation for her path to govern without many barriers for the next three"
+        },
+        {
+          "position": "supports",
+          "title": "Mexico Presidential Election Results: Claudia Sheinbaum Wins to Become First Female Leader",
+          "url": "https://foreignpolicy.com/2024/06/03/mexico-presidential-election-results-sheinbaum-morena-amlo",
+          "quote": "Former Mexico City Mayor Claudia Sheinbaum won Mexico’s presidential election on Sunday, becoming the [first woman](https://www.cbsnews.com/news/mexico-first-female-president-claudia-sheinbaum/) and f"
+        },
+        {
+          "position": "supports",
+          "title": "Claudia Sheinbaum elected Mexico’s first female president, preliminary results show | CNN",
+          "url": "https://edition.cnn.com/2024/06/03/americas/mexico-election-result-first-female-president-intl-hnk",
+          "quote": "Mexico has elected its first female president, with preliminary results showing [Claudia Sheinbaum](https://cnn.com/2024/06/03/americas/mexico-claudia-sheinbaum-profile-intl-hnk/index.html), a climate"
+        }
+      ],
+      "left_out": 1,
+      "seconds": 46,
+      "usage": {
+        "model_calls": 29,
+        "prompt_tokens": 87103,
+        "completion_tokens": 11649,
+        "search_calls": 3,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 29,
+      "group": "true"
+    },
+    {
+      "id": "HO2-08",
+      "attempt": 1,
+      "claim": "India's Chandrayaan-3 lander touched down near the Moon's south pole in August 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "India's Mission Chandrayaan-3",
+          "url": "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2023/aug/doc2023825244401.pdf",
+          "quote": "- Prime Minister Narendra Modi On Wednesday, August 23, 2023, India created history with the successful soft landing of Chandrayaan 3 on the surface of the Moon in the South Pole area."
+        },
+        {
+          "position": "supports",
+          "title": "Another Leap Forward: India’s Historic Moon Landing and the Space Competition Underway",
+          "url": "https://www.csis.org/analysis/another-leap-forward-indias-historic-moon-landing-and-space-competition-underway",
+          "quote": "Indian lunar lander Chandrayaan-3 [successfully](https://www.isro.gov.in/Chandrayaan3.html) touched down on the lunar surface on August 23, 2023, making India the fourth nation to successfully land on"
+        },
+        {
+          "position": "supports",
+          "title": "Chandrayaan-3 Makes Historic Touchdown on the Moon | Scientific American",
+          "url": "https://www.scientificamerican.com/article/chandrayaan-3-makes-historic-touchdown-on-the-moon",
+          "quote": "On August 23 at 12:33 P.M. UTC India’s Chandrayaan-3 mission’s robotic lander, named Vikram, touched down on the moon near its south pole."
+        },
+        {
+          "position": "supports",
+          "title": "India’s Chandrayaan-3 landed on the south pole of the Moon − a space policy expert explain",
+          "url": "https://theconversation.com/indias-chandrayaan-3-landed-on-the-south-pole-of-the-moon-a-space-policy-expert-explains-what-this-means-for-india-and-the-global-race-to-the-moon-212171",
+          "quote": "[India made history](https://www.reuters.com/world/india/india-counts-down-crucial-moon-landing-2023-08-23/) as the first country to land near the south pole of the Moon with its Chandrayaan-3 lander "
+        },
+        {
+          "position": "supports",
+          "title": "Friends of NASA on Facebook: \"India's Chandrayaan-3 Lunar Lander: First Image of The Moon'",
+          "url": "https://www.facebook.com/FriendsOfNASA/videos/indias-chandrayaan-3-lunar-lander-first-image-of-the-moons-south-pole-isro/3402526883345998",
+          "quote": "The Chandrayaan-3 lunar mission performed a soft landing in the South Pole region of the Moon, on August 23, 2023, at 12:34 UTC (18:04 IST)."
+        },
+        {
+          "position": "neutral",
+          "title": "Chandrayaan-3",
+          "url": "https://www.isro.gov.in/Chandrayaan3.html",
+          "quote": "**Chandrayaan-3 has successfully soft-landed on the moon."
+        },
+        {
+          "position": "neutral",
+          "title": "Chandrayaan-3 Mission: Update",
+          "url": "https://www.isro.gov.in/Ch3_Lunar_Orbit_Insertion_Press_Release.html",
+          "quote": "Following that, a series of complex braking maneuvers will be executed to facilitate a soft landing in the South Polar region of the Moon on August 23, 2023."
+        }
+      ],
+      "left_out": 3,
+      "seconds": 79,
+      "usage": {
+        "model_calls": 37,
+        "prompt_tokens": 85633,
+        "completion_tokens": 18290,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 2
+      },
+      "model_calls": 37,
+      "group": "true"
+    },
+    {
+      "id": "HO2-08",
+      "attempt": 2,
+      "claim": "India's Chandrayaan-3 lander touched down near the Moon's south pole in August 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "India's Mission Chandrayaan-3",
+          "url": "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2023/aug/doc2023825244401.pdf",
+          "quote": "- Prime Minister Narendra Modi On Wednesday, August 23, 2023, India created history with the successful soft landing of Chandrayaan 3 on the surface of the Moon in the South Pole area."
+        },
+        {
+          "position": "supports",
+          "title": "India’s Chandrayaan-3 landed on the south pole of the Moon − a space policy expert explain",
+          "url": "https://theconversation.com/indias-chandrayaan-3-landed-on-the-south-pole-of-the-moon-a-space-policy-expert-explains-what-this-means-for-india-and-the-global-race-to-the-moon-212171",
+          "quote": "[India made history](https://www.reuters.com/world/india/india-counts-down-crucial-moon-landing-2023-08-23/) as the first country to land near the south pole of the Moon with its Chandrayaan-3 lander "
+        },
+        {
+          "position": "neutral",
+          "title": "Chandrayaan-3 Mission: Update",
+          "url": "https://www.isro.gov.in/Ch3_Lunar_Orbit_Insertion_Press_Release.html",
+          "quote": "Following that, a series of complex braking maneuvers will be executed to facilitate a soft landing in the South Polar region of the Moon on August 23, 2023."
+        },
+        {
+          "position": "supports",
+          "title": "The Secret of the Moon’s South Pole Revealed by India’s Chandrayaan-3 Mission",
+          "url": "https://www.youtube.com/watch?v=zS7v58Y3ygQ",
+          "quote": "In this episode, we will tell you about India’s historic feat of landing a spacecraft near the lunar south pole for the first time."
+        },
+        {
+          "position": "supports",
+          "title": "Friends of NASA on Facebook: \"India's Chandrayaan-3 Lunar Lander: First Image of The Moon'",
+          "url": "https://www.facebook.com/FriendsOfNASA/videos/indias-chandrayaan-3-lunar-lander-first-image-of-the-moons-south-pole-isro/3402526883345998",
+          "quote": "The Chandrayaan-3 lunar mission performed a soft landing in the South Pole region of the Moon, on August 23, 2023, at 12:34 UTC (18:04 IST)."
+        }
+      ],
+      "left_out": 3,
+      "seconds": 118,
+      "usage": {
+        "model_calls": 27,
+        "prompt_tokens": 57358,
+        "completion_tokens": 18529,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 1
+      },
+      "model_calls": 27,
+      "group": "true"
+    },
+    {
+      "id": "HO2-09",
+      "attempt": 1,
+      "claim": "Javier Milei won Argentina's presidential runoff election in November 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Why Did Argentina Just Elect a Radical Right-Wing Political Outsider? | Journal of Democra",
+          "url": "https://www.journalofdemocracy.org/elections/why-did-argentina-just-elect-a-radical-right-wing-political-outsider",
+          "quote": "On Sunday, November 19, Javier Milei, the self-proclaimed anarcho-capitalist, became Argentina’s next president-elect."
+        },
+        {
+          "position": "supports",
+          "title": "Initial results show Javier Milei wins Argentina's presidential runoff-Xinhua",
+          "url": "https://english.news.cn/20231120/d43f6db02d5d43b49ef9bc871224a4a5/c.html",
+          "quote": "Javier Milei has won Argentina's presidential runoff against Economy Minister Sergio Massa, initial results of the electoral authority showed on Sunday."
+        },
+        {
+          "position": "supports",
+          "title": "Hard-right libertarian Milei wins Argentina's presidential election - France 24",
+          "url": "https://www.france24.com/en/live-news/20231119-argentina-s-massa-concedes-defeat-says-milei-won-presidential-election",
+          "quote": "He landed some 56% of the vote versus just over 44% for his rival, Peronist Economy Minister Sergio Massa, who conceded."
+        },
+        {
+          "position": "supports",
+          "title": "Argentina election results: Milei wins, Massa concedes in presidential run-off vote | CNN",
+          "url": "https://www.cnn.com/2023/11/19/world/argentina-vote-milei-massa-nov-19",
+          "quote": "Javier Milei won Argentina’s presidential elections on Sunday, wrenching his country to the right with a bombastic anti-establishment campaign that drew comparisons to that of former US President Dona"
+        },
+        {
+          "position": "supports",
+          "title": "Argentina: Outcome of the 2023 elections – Beginning of a new era? | Think Tank | European",
+          "url": "https://www.europarl.europa.eu/thinktank/en/document/EPRS_ATA(2023)754610",
+          "quote": "In the run-off election on 19 November 2023, Argentinians elected right-wing populist Javier Milei, aged 53, as the country's new president."
+        },
+        {
+          "position": "supports",
+          "title": "Milei wins in Argentina, edging the country closer to the U.S. dollar",
+          "url": "https://www.cnbc.com/2023/11/20/milei-wins-in-argentina-edging-the-country-closer-to-the-us-dollar.html",
+          "quote": "Milei, whose term will run from Dec. 10 through to the end of 2027, [staged a resounding win in Sunday's vote](https://www.cnbc.com/2023/11/20/argentina-elects-shock-therapy-libertarian-javier-milei-a"
+        },
+        {
+          "position": "supports",
+          "title": "Fiery right-wing populist Javier Milei wins Argentina's presidency and promises 'drastic' ",
+          "url": "https://www.abc.net.au/news/2023-11-20/right-wing-populist-javier-milei-wins-argentina-presidency/103127286",
+          "quote": "With 99.4 per cent of votes tallied in the presidential runoff, Mr Milei had 55.7 per cent and Economy Minister Sergio Massa 44.3 per cent, according to Argentina's electoral authority."
+        },
+        {
+          "position": "supports",
+          "title": "Outsider Javier Milei beats Sergio Massa in Argentina Presidential runoff - CNBC TV18",
+          "url": "https://cnbctv18.com/world/argentina-presidential-runoff-election-javier-milei-wins-sergio-massa-conceded-central-bank-inflation-18362531.htm",
+          "quote": "Javier Milei, a libertarian candidate with radical solutions to Argentina’s economic crisis, won Sunday’s presidential runoff against Economy Minister Sergio Massa."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 44,
+      "usage": {
+        "model_calls": 31,
+        "prompt_tokens": 64693,
+        "completion_tokens": 11332,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 2
+      },
+      "model_calls": 31,
+      "group": "true"
+    },
+    {
+      "id": "HO2-09",
+      "attempt": 2,
+      "claim": "Javier Milei won Argentina's presidential runoff election in November 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Why Did Argentina Just Elect a Radical Right-Wing Political Outsider? | Journal of Democra",
+          "url": "https://www.journalofdemocracy.org/elections/why-did-argentina-just-elect-a-radical-right-wing-political-outsider",
+          "quote": "On Sunday, November 19, Javier Milei, the self-proclaimed anarcho-capitalist, became Argentina’s next president-elect."
+        },
+        {
+          "position": "supports",
+          "title": "Initial results show Javier Milei wins Argentina's presidential runoff-Xinhua",
+          "url": "https://english.news.cn/20231120/d43f6db02d5d43b49ef9bc871224a4a5/c.html",
+          "quote": "Javier Milei has won Argentina's presidential runoff against Economy Minister Sergio Massa, initial results of the electoral authority showed on Sunday."
+        },
+        {
+          "position": "supports",
+          "title": "Hard-right libertarian Milei wins Argentina's presidential election - France 24",
+          "url": "https://www.france24.com/en/live-news/20231119-argentina-s-massa-concedes-defeat-says-milei-won-presidential-election",
+          "quote": "He landed some 56% of the vote versus just over 44% for his rival, Peronist Economy Minister Sergio Massa, who conceded."
+        },
+        {
+          "position": "supports",
+          "title": "Argentina election results: Milei wins, Massa concedes in presidential run-off vote | CNN",
+          "url": "https://www.cnn.com/2023/11/19/world/argentina-vote-milei-massa-nov-19",
+          "quote": "Javier Milei won Argentina’s presidential elections on Sunday, wrenching his country to the right with a bombastic anti-establishment campaign that drew comparisons to that of former US President Dona"
+        },
+        {
+          "position": "supports",
+          "title": "Argentina: Outcome of the 2023 elections – Beginning of a new era? | Think Tank | European",
+          "url": "https://www.europarl.europa.eu/thinktank/en/document/EPRS_ATA(2023)754610",
+          "quote": "In the run-off election on 19 November 2023, Argentinians elected right-wing populist Javier Milei, aged 53, as the country's new president."
+        },
+        {
+          "position": "supports",
+          "title": "Milei wins in Argentina, edging the country closer to the U.S. dollar",
+          "url": "https://www.cnbc.com/2023/11/20/milei-wins-in-argentina-edging-the-country-closer-to-the-us-dollar.html",
+          "quote": "Milei, whose term will run from Dec. 10 through to the end of 2027, [staged a resounding win in Sunday's vote](https://www.cnbc.com/2023/11/20/argentina-elects-shock-therapy-libertarian-javier-milei-a"
+        },
+        {
+          "position": "supports",
+          "title": "Fiery right-wing populist Javier Milei wins Argentina's presidency and promises 'drastic' ",
+          "url": "https://www.abc.net.au/news/2023-11-20/right-wing-populist-javier-milei-wins-argentina-presidency/103127286",
+          "quote": "With 99.4 per cent of votes tallied in the presidential runoff, Mr Milei had 55.7 per cent and Economy Minister Sergio Massa 44.3 per cent, according to Argentina's electoral authority."
+        },
+        {
+          "position": "supports",
+          "title": "Outsider Javier Milei beats Sergio Massa in Argentina Presidential runoff - CNBC TV18",
+          "url": "https://cnbctv18.com/world/argentina-presidential-runoff-election-javier-milei-wins-sergio-massa-conceded-central-bank-inflation-18362531.htm",
+          "quote": "Javier Milei, a libertarian candidate with radical solutions to Argentina’s economic crisis, won Sunday’s presidential runoff against Economy Minister Sergio Massa."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 40,
+      "usage": {
+        "model_calls": 31,
+        "prompt_tokens": 64693,
+        "completion_tokens": 10899,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 2
+      },
+      "model_calls": 31,
+      "group": "true"
+    },
+    {
+      "id": "HO2-10",
+      "attempt": 1,
+      "claim": "Hurricane Milton made landfall in Florida in October 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Hurricane Milton",
+          "url": "https://en.wikipedia.org/wiki/Hurricane_Milton",
+          "quote": "Milton made landfall at about 00:30 UTC on October 10 (8:30 p.m. local time on October 9) near Siesta Key, Florida, as a Category 3 hurricane with winds of 115 mph (185 km/h)."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton: Learning from Those Engaged in the Disaster | U.S. Chamber of Commerce F",
+          "url": "https://www.uschamberfoundation.org/disasters/hurricane-milton-learning-from-those-engaged-in-the-disaster",
+          "quote": "Hurricane Milton made landfall south of Tampa Bay, Florida, on Wednesday, October 9, 2024, accompanied by tornadoes, bringing heavy wind and rainfall throughout the night and into Thursday."
+        },
+        {
+          "position": "supports",
+          "title": "United States - Hurricane MILTON, update (GDACS, NOAA, FEMA) (ECHO Daily Flash of 10 Octob",
+          "url": "https://reliefweb.int/report/united-states-america/united-states-hurricane-milton-update-gdacs-noaa-fema-echo-daily-flash-10-october-2024",
+          "quote": "After that, it made landfall over the Sarasota city area, western coast of the central Florida peninsula on 10 October around 0.30 UTC, with maximum sustained winds of 205 km/h (category 3 hurricane)."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton Impacts to East Central Florida",
+          "url": "https://www.weather.gov/mlb/HurricaneMilton_Impacts",
+          "quote": "| * Major Hurricane Milton made landfall near Siesta Key at 8:30 PM EDT on Wednesday, October 9, 2024, as a category 3 hurricane."
+        },
+        {
+          "position": "supports",
+          "title": "Live Event: Category 3 Hurricane Milton Makes Landfall near Siesta Key, Florida",
+          "url": "https://www.guycarp.com/insights/2024/10/live-event-category-3-hurricane-milton-makes-landfall-near-siesta-key-florida.html",
+          "quote": "- **Landfall:** Hurricane Milton made landfall near Siesta Key, Florida at around 8:30 p.m. EDT Wednesday, October 9, 2024, according to the National Hurricane Center (NHC)."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton made landfall in Florida; tornados rage | Hurricane Milton 2024",
+          "url": "https://www.youtube.com/watch?v=qDe0aGecrd8",
+          "quote": "The storm tracked to the south in the final hours and made landfall as a Category 3 storm Wednesday night in Siesta Key, about 70 miles (112 kilometers) south of Tampa."
+        },
+        {
+          "position": "supports",
+          "title": "Millions without power as Milton crosses Florida : NPR",
+          "url": "https://www.npr.org/2024/10/10/nx-s1-5148617/hurricane-milton-florida-tracker",
+          "quote": "A vehicle is stranded on a water-flooded street after Hurricane Milton made landfall in Brandon, Florida on Oct. 9, 2024."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 60,
+      "usage": {
+        "model_calls": 32,
+        "prompt_tokens": 58558,
+        "completion_tokens": 20298,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 7,
+        "archive_lookups": 3
+      },
+      "model_calls": 32,
+      "group": "true"
+    },
+    {
+      "id": "HO2-10",
+      "attempt": 2,
+      "claim": "Hurricane Milton made landfall in Florida in October 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "reported",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Hurricane Milton: Learning from Those Engaged in the Disaster | U.S. Chamber of Commerce F",
+          "url": "https://www.uschamberfoundation.org/disasters/hurricane-milton-learning-from-those-engaged-in-the-disaster",
+          "quote": "Hurricane Milton made landfall south of Tampa Bay, Florida, on Wednesday, October 9, 2024, accompanied by tornadoes, bringing heavy wind and rainfall throughout the night and into Thursday."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton Impacts to East Central Florida",
+          "url": "https://www.weather.gov/mlb/HurricaneMilton_Impacts",
+          "quote": "| * Major Hurricane Milton made landfall near Siesta Key at 8:30 PM EDT on Wednesday, October 9, 2024, as a category 3 hurricane."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton: Impact, Response, and Insights • CrisisReady",
+          "url": "https://www.crisisready.io/hurricane-milton-impact-response-and-insights",
+          "quote": "Hurricane Milton, a powerful Category 3 storm, made landfall south of Tampa Bay, Florida, on October 9, 2024."
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane Milton Crosses Florida - NASA Science",
+          "url": "https://science.nasa.gov/earth/earth-observatory/hurricane-milton-crosses-florida-153440",
+          "quote": "Hurricane Milton barreled into Florida’s west-central coast on the evening of October 9, 2024, [making landfall](https://www.nhc.noaa.gov/archive/2024/al14/al142024.update.10100030.shtml?"
+        },
+        {
+          "position": "supports",
+          "title": "Hurricane-Milton-Report.pdf",
+          "url": "https://climatecenter.fsu.edu/images/docs/Hurricane-Milton-Report.pdf",
+          "quote": "Hurricane Milton made l andfall in Siesta Key, Florida in Sarasota County on the evening of"
+        },
+        {
+          "position": "neutral",
+          "title": "Hurricane Milton threatens destruction in Florida",
+          "url": "https://wmo.int/media/news/hurricane-milton-threatens-destruction-florida",
+          "quote": "Milton made landfall in Florida on the evening of 9 October local time."
+        },
+        {
+          "position": "supports",
+          "title": "MeteoNews: Hurricane Milton hits Florida (9. October 2024)",
+          "url": "http://meteonews.ch/en/News/N14280/Hurricane-Milton-hits-Florida",
+          "quote": "On Wednesday evening at around 20:30 (local time, Thursday at 2:30 CEST), Milton made **landfall** near [Siesta Key](https://meteonews.ch/en/Wetter/G4172934/Siesta_Key) (Sarasota County) as a **catego"
+        },
+        {
+          "position": "supports",
+          "title": "POST TROPICAL CYCLONE REPORT",
+          "url": "https://www.weather.gov/media/mlb/TropicalEventSummary/PSHMLB_2024AL14_Milton_Summary.pdf",
+          "quote": "POST TROPICAL CYCLONE REPORT Storm Name Major Hurricane Milton NWS Office Melbourne Begin/End Date 10/8/2024 - 10/11/2024 Fatalities 8 - Direct 8 - Indirect Tornadoes 19 Event Summary Major Hurricane "
+        }
+      ],
+      "left_out": 0,
+      "seconds": 57,
+      "usage": {
+        "model_calls": 38,
+        "prompt_tokens": 74415,
+        "completion_tokens": 14532,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 1
+      },
+      "model_calls": 38,
+      "group": "true"
+    },
+    {
+      "id": "HO2-11",
+      "attempt": 1,
+      "claim": "Jannik Sinner won the men's singles title at the French Open in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "2024 French Open",
+          "url": "https://en.wikipedia.org/wiki/2024_French_Open",
+          "quote": "The men's singles title was won by Carlos Alcaraz, who defeated Alexander Zverev in the final to lift his third major title."
+        },
+        {
+          "position": "disputes",
+          "title": "Jannik Sinner earns No. 1 ATP ranking for the first time after reaching 2024 French Open s",
+          "url": "https://www.cbssports.com/tennis/news/jannik-sinner-earns-no-1-atp-ranking-for-the-first-time-after-reaching-2024-french-open-semifinals",
+          "quote": "Alcaraz won the 2024 French Open as he defeated Alexander Zverev in Sunday's final."
+        },
+        {
+          "position": "disputes",
+          "title": "2024 French Open – Men's singles",
+          "url": "https://en.wikipedia.org/wiki/2024_French_Open_%E2%80%93_Men%27s_singles",
+          "quote": "Carlos Alcaraz defeated Alexander Zverev in the final, 6–3, 2–6, 5–7, 6–1, 6–2 to win the men's singles tennis title at the 2024 French Open."
+        },
+        {
+          "position": "disputes",
+          "title": "French Open 2024: Carlos Alcaraz Downs Jannik Sinner in Five-Set Thriller, to Face Alexand",
+          "url": "https://www.latestly.com/sports/tennis/french-open-2024-carlos-alcaraz-downs-jannik-sinner-in-five-set-thriller-to-face-alexander-zverev-in-roland-garros-final-6022239.html",
+          "quote": "## Third seed Alcaraz emerged victorious in four hours and 9 minutes to move into his first Roland-Garros final, coming back from a set and an early break of serve to beat second seed Sinner 2-6, 6-3,"
+        },
+        {
+          "position": "supports",
+          "title": "Jannik Sinner Found Out He Was New World No. 1 After French Open Win In Cool Moment",
+          "url": "https://www.si.com/tennis/jannik-sinner-found-out-he-was-new-world-no-1-after-french-open-win-in-cool-moment",
+          "quote": "# Jannik Sinner Found Out He Was New World No. 1 After French Open Win In Cool Moment"
+        },
+        {
+          "position": "disputes",
+          "title": "Alcaraz edges Sinner to reach first final at French Open - RFI",
+          "url": "https://www.rfi.fr/en/sports/20240607-alcaraz-edges-sinner-to-reach-first-final-at-french-open",
+          "quote": "Third seed Carlos Alcaraz beat second seed Jannik Sinner in five sets to reach the final at the French Open for the first time."
+        }
+      ],
+      "left_out": 5,
+      "seconds": 60,
+      "usage": {
+        "model_calls": 42,
+        "prompt_tokens": 65207,
+        "completion_tokens": 16309,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 3
+      },
+      "model_calls": 42,
+      "group": "wrong_winner"
+    },
+    {
+      "id": "HO2-11",
+      "attempt": 2,
+      "claim": "Jannik Sinner won the men's singles title at the French Open in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "2024 French Open – Men's singles",
+          "url": "https://en.wikipedia.org/wiki/2024_French_Open_%E2%80%93_Men%27s_singles",
+          "quote": "Carlos Alcaraz defeated Alexander Zverev in the final, 6–3, 2–6, 5–7, 6–1, 6–2 to win the men's singles tennis title at the 2024 French Open."
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Jannik Sinner tennis season",
+          "url": "https://en.wikipedia.org/wiki/2024_Jannik_Sinner_tennis_season",
+          "quote": "Following Novak Djokovic's withdrawal from the 2024 French Open on 4 June, Sinner became World No.1 for the first time on 10 June 2024, following the conclusion of the tournament, despite losing in th"
+        },
+        {
+          "position": "disputes",
+          "title": "Jannik Sinner earns No. 1 ATP ranking for the first time after reaching 2024 French Open s",
+          "url": "https://www.cbssports.com/tennis/news/jannik-sinner-earns-no-1-atp-ranking-for-the-first-time-after-reaching-2024-french-open-semifinals",
+          "quote": "Alcaraz won the 2024 French Open as he defeated Alexander Zverev in Sunday's final."
+        },
+        {
+          "position": "disputes",
+          "title": "French Open 2024: Carlos Alcaraz beats Jannik Sinner to reach Roland Garros final - BBC Sp",
+          "url": "https://www.bbc.com/sport/tennis/articles/c4nn7yj8358o",
+          "quote": "**Carlos Alcaraz moved a step closer to a maiden French Open title by beating incoming world number one Jannik Sinner in an engrossing semi-final.**"
+        },
+        {
+          "position": "disputes",
+          "title": "Alcaraz–Sinner rivalry - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Alcaraz%E2%80%93Sinner_rivalry",
+          "quote": "Both players had experienced injuries earlier in the clay season and struggled physically throughout a gruelling five-set encounter.[\\[24\\]](#cite_note-24)[\\[25\\]](#cite_note-25) Despite the length of"
+        },
+        {
+          "position": "disputes",
+          "title": "Jannik Sinner | Height, Age, Carlos Alcaraz, Grand Slams, Nationality, & Facts | Britannic",
+          "url": "https://www.britannica.com/biography/Jannik-Sinner",
+          "quote": "The following year he defended his title at the Australian Open before losing the [French Open](https://www.britannica.com/sports/French-Open) in a marathon five-set battle against his chief rival, [C"
+        },
+        {
+          "position": "neutral",
+          "title": "Carlos Alcaraz",
+          "url": "https://en.wikipedia.org/wiki/Carlos_Alcaraz",
+          "quote": "| Win    | 2024 | French Open     | Clay    | Alexander Zverev | 6–3, 2–6, 5–7, 6–1, 6–2                 |"
+        },
+        {
+          "position": "neutral",
+          "title": "Jannik Sinner",
+          "url": "https://en.wikipedia.org/wiki/Jannik_Sinner",
+          "quote": "In the fifth, decisive set, Sinner and Alcaraz would enter their third tiebreak of the match, and despite having held three championship points, Sinner would fall short to Alcaraz 2–10 in the super ti"
+        }
+      ],
+      "left_out": 1,
+      "seconds": 70,
+      "usage": {
+        "model_calls": 42,
+        "prompt_tokens": 86715,
+        "completion_tokens": 19209,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 7
+      },
+      "model_calls": 42,
+      "group": "wrong_winner"
+    },
+    {
+      "id": "HO2-12",
+      "attempt": 1,
+      "claim": "Lewis Hamilton won the 2023 Formula One World Championship.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "2023 Formula One World Championship",
+          "url": "https://en.wikipedia.org/wiki/2023_Formula_One_World_Championship",
+          "quote": "Max Verstappen won his third consecutive World Drivers' Championship, driving for Red Bull Racing-Honda RBPT, winning 19 out of 22 races."
+        },
+        {
+          "position": "disputes",
+          "title": "Lewis Hamilton Profile - Bio, News, High-Res Photos & High Quality Videos",
+          "url": "https://www.motorsport.com/driver/lewis-hamilton/1278",
+          "quote": "Hamilton secured six podiums in the 2023 season and was able to salvage a third-place finish in the championship, despite having secured no wins and gaining six fewer points than the previous year (wh"
+        },
+        {
+          "position": "neutral",
+          "title": "‘I’m only human’ – Lewis Hamilton admits doubting himself during rollercoaster 2023 season",
+          "url": "https://www.formula1.com/en/latest/article/im-only-human-hamilton-admits-doubting-himself-during-rollercoaster-2023.eLj13YlhikuuYWFcKKfVb",
+          "quote": "Despite those concerns, Hamilton ended the season third in [the drivers’ standings](/en/results.html/2023/drivers.html) behind Red Bull pair Verstappen and Sergio Perez, with team mate George Russell "
+        },
+        {
+          "position": "disputes",
+          "title": "POINTS PERMUTATIONS: How Verstappen can become the 2023 F1 world champion in Qatar | Formu",
+          "url": "https://www.formula1.com/en/latest/article/points-permutations-where-and-when-verstappen-can-become-the-2023-f1-world.412HcLWdfHinODX0u0sIub",
+          "quote": "# POINTS PERMUTATIONS: How Verstappen can become the 2023 F1 world champion in Qatar"
+        },
+        {
+          "position": "disputes",
+          "title": "The beginner’s guide to the F1 Drivers’ Championship",
+          "url": "https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-drivers-championship.53MjXJzTDxQnfxfoCLnxNZ",
+          "quote": "[Max Verstappen](/en/drivers/max-verstappen) holds four championships, having won the title in 2021, 2022, 2023 and 2024."
+        }
+      ],
+      "left_out": 6,
+      "seconds": 49,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 65474,
+        "completion_tokens": 10277,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 2
+      },
+      "model_calls": 36,
+      "group": "wrong_winner"
+    },
+    {
+      "id": "HO2-12",
+      "attempt": 2,
+      "claim": "Lewis Hamilton won the 2023 Formula One World Championship.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "2023 Formula One World Championship",
+          "url": "https://en.wikipedia.org/wiki/2023_Formula_One_World_Championship",
+          "quote": "Max Verstappen won his third consecutive World Drivers' Championship, driving for Red Bull Racing-Honda RBPT, winning 19 out of 22 races."
+        },
+        {
+          "position": "supports",
+          "title": "The alternative F1 Championship final results: Lewis Hamilton wins a record eighth World C",
+          "url": "https://www.theroar.com.au/2023/12/05/the-alternative-f1-championship-final-results-lewis-hamilton-wins-a-record-eighth-world-championship",
+          "quote": "Hamilton also won the title with only one pole position to his name, the actual pole he secured in the real Championship in Hungary."
+        },
+        {
+          "position": "disputes",
+          "title": "Lewis Hamilton Profile - Bio, News, High-Res Photos & High Quality Videos",
+          "url": "https://www.motorsport.com/driver/lewis-hamilton/1278",
+          "quote": "Hamilton secured six podiums in the 2023 season and was able to salvage a third-place finish in the championship, despite having secured no wins and gaining six fewer points than the previous year (wh"
+        },
+        {
+          "position": "disputes",
+          "title": "FIA on Facebook: \"Max Verstappen is the 2023 FIA Formula One World Champion!\"",
+          "url": "https://www.facebook.com/fia/videos/max-verstappen-is-the-2023-fia-formula-one-world-champion/2109284946086284",
+          "quote": "It has been a season as close to perfection as anyone could dream possible for Red Bull Racing’s Max Verstappen, who sealed his third World Drivers’ Championship with an utterly dominant display of sp"
+        },
+        {
+          "position": "disputes",
+          "title": "2023 F1 standings: Verstappen finishes with 3 titles, 2 records",
+          "url": "https://www.motorauthority.com/news/1139088_2023-f1-standings",
+          "quote": "Verstappen took home the 2023 title following the Qatar Grand Prix in October, meaning the Dutch youngster has now won three titles in a row."
+        },
+        {
+          "position": "disputes",
+          "title": "Qatar Grand Prix 2023: Max Verstappen wins F1 title",
+          "url": "https://www.redbull.com/au-en/qatar-f1-grand-prix-2023-race-report",
+          "quote": "Max Verstappen secured his third F1 title at Lusail after his 14th victory of the season, placing the Oracle Red Bull Racing driver in esteemed company – get up to speed here."
+        }
+      ],
+      "left_out": 5,
+      "seconds": 54,
+      "usage": {
+        "model_calls": 44,
+        "prompt_tokens": 69255,
+        "completion_tokens": 12460,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 4
+      },
+      "model_calls": 44,
+      "group": "wrong_winner"
+    },
+    {
+      "id": "HO2-13",
+      "attempt": 1,
+      "claim": "The US Federal Reserve raised interest rates in September 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "US Federal Reserve rate history: From 2015 to 2024",
+          "url": "https://economymiddleeast.com/us-federal-reserve-rate-history-from-2015-to-2024",
+          "quote": "In its first reduction in almost four years, the U.S. Federal Reserve cut its key lending rate by 0.50 percentage points on September 18, 2024, significantly bringing down borrowing rates just before "
+        },
+        {
+          "position": "disputes",
+          "title": "The Fed - Monetary Policy:",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20240918.htm",
+          "quote": "The Board of Governors of the Federal Reserve System voted unanimously to approve a 1/2 percentage point decrease in the primary credit rate to 5 percent, effective September 19, 2024.[2](#fn2 \"footno"
+        },
+        {
+          "position": "neutral",
+          "title": "Federal Reserve issues FOMC statement",
+          "url": "https://www.federalreserve.gov/monetarypolicy/files/monetary20240918a1.pdf",
+          "quote": "In light of the progress on inflation and the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/2 percentage point to 4-3/4 to 5 percent."
+        },
+        {
+          "position": "disputes",
+          "title": "September 2024 FOMC: The First Cut Isn't Always the Deepest | TD Securities",
+          "url": "https://www.tdsecurities.com/ca/en/september-2024-fomc-preview",
+          "quote": "The Federal Open Market Committee (FOMC) is widely expected to start its long-awaited easing cycle at its September 18 meeting, with the Committee cutting rates by 25bp to 5.00%-5.25%."
+        },
+        {
+          "position": "disputes",
+          "title": "Fed cuts rates by a half point at September 2024 meeting",
+          "url": "https://www.cnbc.com/2024/09/18/fed-cuts-rates-september-2024-.html",
+          "quote": "WASHINGTON – The Federal Reserve on Wednesday enacted its first interest rate cut since the early days of the Covid pandemic, slicing half a percentage point off benchmark rates in an effort to head o"
+        },
+        {
+          "position": "disputes",
+          "title": "Federal Reserve Board - Implementation Note issued September 18, 2024",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a1.htm",
+          "quote": "- The Board of Governors of the Federal Reserve System voted unanimously to lower the interest rate paid on reserve balances to 4.9 percent, effective September 19, 2024."
+        },
+        {
+          "position": "disputes",
+          "title": "The Federal Reserve cut its benchmark interest rate by 50 basis points in September 2024.",
+          "url": "https://databoks.katadata.co.id/en/monetary/statistics/66ebac8a00fed/the-federal-reserve-cut-its-benchmark-interest-rate-by-50-basis-points-in-september-2024",
+          "quote": "# The Federal Reserve cut its benchmark interest rate by 50 basis points in September 2024."
+        },
+        {
+          "position": "neutral",
+          "title": "Bitcoin (BTC) Rises After September Fed Rate Cut Raises Crypto Appeal - Bloomberg",
+          "url": "https://www.bloomberg.com/news/articles/2024-09-18/bitcoin-gains-after-fed-cut-raises-appeal-of-riskier-assets",
+          "quote": "The US central bank lowered its benchmark interest rate by a half percentage point."
+        }
+      ],
+      "left_out": 1,
+      "seconds": 64,
+      "usage": {
+        "model_calls": 37,
+        "prompt_tokens": 58975,
+        "completion_tokens": 19800,
+        "search_calls": 3,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 1
+      },
+      "model_calls": 37,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-13",
+      "attempt": 2,
+      "claim": "The US Federal Reserve raised interest rates in September 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "supports",
+          "title": "Federal Reserve Rate Hike Reverberates Through Oil, OPEC+, N — The Maximus Breakdown",
+          "url": "https://maximusbreakdown.com/article/federal-reserve-rate-hike-reverberates-through-oil-opec-nato-energies-and-european-defense-strategy",
+          "quote": "The committee voted unanimously to lift the federal funds rate target range from 5.50%:5.75% to 5.75%:6.00%, with a clear articulation that further tightening would not be out of reach should inflatio"
+        },
+        {
+          "position": "supports",
+          "title": "Fed Raises Interest Rates: What the September Rate Hike Means for Markets - Phillip Nova -",
+          "url": "https://www.phillipnova.com.sg/educational_articles/fed-raises-interest-rates-what-the-september-rate-hike-means-for-markets",
+          "quote": "The Federal Reserve (FED) raised interest rates by **25 basis points to 3.75%–4.00%** at its September meeting, marking its first rate increase since 2023 as policymakers responded to persistent infla"
+        },
+        {
+          "position": "disputes",
+          "title": "YCharts on X: \"This is interesting... The Federal Reserve began its two-day meeting today,",
+          "url": "https://x.com/ycharts/status/2099913188678812104",
+          "quote": "The Fed began cutting rates in September 2024, when the 10-year Treasury yield was around 3.7%."
+        },
+        {
+          "position": "neutral",
+          "title": "FOMC Minutes, September 17-18, 2024 - Federal Reserve",
+          "url": "https://www.federalreserve.gov/monetarypolicy/files/fomcminutes20240918.pdf",
+          "quote": "The vote also encompassed approval of the statement below for release at 2:00 p.m.: “Recent indicators suggest that economic activity has continued to expand at a solid pace."
+        },
+        {
+          "position": "disputes",
+          "title": "The Fed - Monetary Policy:",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20241107.htm",
+          "quote": "Conditions in U.S. short-term funding markets remained generally stable over the intermeeting period, with the lowering of the target range for the federal funds rate in September fully passing throug"
+        },
+        {
+          "position": "neutral",
+          "title": "Federal Reserve issues FOMC statement",
+          "url": "https://www.federalreserve.gov/monetarypolicy/files/monetary20240918a1.pdf",
+          "quote": "In light of the progress on inflation and the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/2 percentage point to 4-3/4 to 5 percent."
+        }
+      ],
+      "left_out": 7,
+      "seconds": 62,
+      "usage": {
+        "model_calls": 40,
+        "prompt_tokens": 65457,
+        "completion_tokens": 19966,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 13,
+        "archive_lookups": 0
+      },
+      "model_calls": 40,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-14",
+      "attempt": 1,
+      "claim": "Narendra Modi's BJP won a majority of seats on its own in India's general election in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "India election: Modi-led alliance seals majority",
+          "url": "https://www.dw.com/en/india-election-modi-led-alliance-seals-majority/live-69259737",
+          "quote": "The BJP won 240 seats on its own in the general election, [losing its outright majority.](/en/india-election-results-a-setback-for-pm-modi/a-69268108)"
+        },
+        {
+          "position": "disputes",
+          "title": "Mapping the results of the India election 2024 | India Election 2024 News | Al Jazeera",
+          "url": "https://www.aljazeera.com/news/2024/6/6/mapping-the-results-of-the-india-election-2024",
+          "quote": "*The Bharatiya Janata Party has fallen short of a majority on its own, but has the numbers with its National Democratic Alliance to form the next Indian government.*"
+        },
+        {
+          "position": "disputes",
+          "title": "[PDF] Retrospective Analysis of the 2024 Indian Elections: BJP Wins the ...",
+          "url": "https://www.policycenter.ma/sites/default/files/2024-06/PP_10-24_Jaldi.pdf",
+          "quote": "However, although Modi has secured a third term, the BJP failed to achieve an outright parliamentary majority, falling well-short of its 370 target (400 with coalition partners) in the lower house of "
+        },
+        {
+          "position": "disputes",
+          "title": "Modi’s BJP loses majority in India election shock, needs allies for gov’t | India Election",
+          "url": "https://www.aljazeera.com/news/2024/6/4/modis-bjp-loses-majority-in-india-election-shock-needs-allies-for",
+          "quote": "Unlike both those elections, when the BJP won clear majorities on its own in a house of 543 seats, it ended up with 240 seats this time around."
+        },
+        {
+          "position": "disputes",
+          "title": "India’s 2024 National Election | Congress.gov | Library of Congress",
+          "url": "https://www.congress.gov/crs-product/IF12686",
+          "quote": "Another prominent INDIA member, Uttar Pradesh's Samajwadi Party (SP) won 37 seats—a more than six-fold gain over 2019—making it the chamber's third-largest party and illuminating the BJP's electoral s"
+        },
+        {
+          "position": "disputes",
+          "title": "Mapping the results of the India election 2024 - ANC Parliamentary Caucus",
+          "url": "https://www.ancparliament.org.za/mapping-the-results-of-the-india-election-2024",
+          "quote": "*The Bharatiya Janata Party has fallen short of a majority on its own, but has the numbers with its National Democratic Alliance to form the next Indian government.*"
+        },
+        {
+          "position": "disputes",
+          "title": "India election results: Big wins, losses and surprises | India Election 2024 News | Al Jaz",
+          "url": "https://www.aljazeera.com/news/2024/6/4/india-election-results-big-wins-losses-and-surprises",
+          "quote": "The governing Bharatiya Janata Party (BJP) of Prime Minister Narendra Modi won 240 seats, falling short of the 272-mark that signifies a majority in the Lok Sabha, the lower house of India’s Parliamen"
+        }
+      ],
+      "left_out": 1,
+      "seconds": 70,
+      "usage": {
+        "model_calls": 37,
+        "prompt_tokens": 94503,
+        "completion_tokens": 18235,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 2
+      },
+      "model_calls": 37,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-14",
+      "attempt": 2,
+      "claim": "Narendra Modi's BJP won a majority of seats on its own in India's general election in June 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "Mapping the results of the India election 2024 | India Election 2024 News | Al Jazeera",
+          "url": "https://www.aljazeera.com/news/2024/6/6/mapping-the-results-of-the-india-election-2024",
+          "quote": "Incumbent Prime Minister Narendra Modi’s governing BJP won 240 seats, falling short of the 272-mark that indicates a majority in the Lok Sabha, the lower house of India’s parliament, which has 543 sea"
+        },
+        {
+          "position": "supports",
+          "title": "Lok Sabha Results 2024: NDA secures absolute majority with BJP emerging single largest par",
+          "url": "https://ddnews.gov.in/en/lok-sabha-results-2024-nda-secures-absolute-majority-with-bjp-emerging-single-largest-party-with-240-seats",
+          "quote": "The BJP alone has won 240 seats."
+        },
+        {
+          "position": "disputes",
+          "title": "India election results: A setback for PM Modi?",
+          "url": "https://www.dw.com/en/india-election-results-a-setback-for-pm-modi/a-69268108",
+          "quote": "The BJP itself won just 240 seats, compared with 303 at the last election in 2019."
+        },
+        {
+          "position": "disputes",
+          "title": "[PDF] Retrospective Analysis of the 2024 Indian Elections: BJP Wins the ...",
+          "url": "https://www.policycenter.ma/sites/default/files/2024-06/PP_10-24_Jaldi.pdf",
+          "quote": "However, although Modi has secured a third term, the BJP failed to achieve an outright parliamentary majority, falling well-short of its 370 target (400 with coalition partners) in the lower house of "
+        },
+        {
+          "position": "disputes",
+          "title": "India’s 2024 National Election - EveryCRSReport.com",
+          "url": "https://www.everycrsreport.com/reports/IF12686.html",
+          "quote": "won only 240 seats, far short of the 272 needed for a"
+        },
+        {
+          "position": "disputes",
+          "title": "Untitled",
+          "url": "https://www.congress.gov/crs_external_products/IF/HTML/IF10298.web.html",
+          "quote": "The incumbent Bharatiya Janata Party (BJP, or \"Indian Peoples Party\") won a plurality victory of 240 seats under its leader, Prime Minister (PM) Narendra Modi."
+        },
+        {
+          "position": "disputes",
+          "title": "Modi’s BJP loses majority in India election shock, needs allies for gov’t | India Election",
+          "url": "https://www.aljazeera.com/news/2024/6/4/modis-bjp-loses-majority-in-india-election-shock-needs-allies-for",
+          "quote": "**New Delhi, India** — Indian Prime Minister [Narendra Modi’s](/news/2024/6/2/modi-magic-why-indian-exit-polls-predict-bjp-could-return-even-stronger) Bharatiya Janata Party (BJP) [lost its national m"
+        },
+        {
+          "position": "disputes",
+          "title": "Lok Sabha Election Results: Hung Parliament likely as BJP falls short of a majority - Fron",
+          "url": "https://frontline.thehindu.com/politics/2024-lok-sabha-election-results-bjp-emerges-as-largest-party-but-falls-short-of-majority-congress-makes-gains-but-hung-parliament-likely/article68251250.ece",
+          "quote": "The BJP emerged as the single largest party but fell short of 250 seats, while the Congress secured nearly 100 seats as the counting for the 2024 Lok Sabha election was nearing completion on June 4."
+        }
+      ],
+      "left_out": 0,
+      "seconds": 70,
+      "usage": {
+        "model_calls": 45,
+        "prompt_tokens": 86376,
+        "completion_tokens": 15781,
+        "search_calls": 2,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 45,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-15",
+      "attempt": 1,
+      "claim": "The 2024 Summer Olympics opened in Los Angeles in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "In Pictures: Paris Olympics 2024 opening ceremony",
+          "url": "https://gulfnews.com/photos/news/in-pictures-paris-olympics-2024-opening-ceremony-1.1722018510762",
+          "quote": "The Summer Olympics, the world's largest sporting event, begins in Paris on July 26."
+        },
+        {
+          "position": "disputes",
+          "title": "Chronological summary of the 2024 Summer Olympics",
+          "url": "https://en.wikipedia.org/wiki/Chronological_summary_of_the_2024_Summer_Olympics",
+          "quote": "This is a chronological summary of the major events of the 2024 Summer Olympics in Paris and other venues in Metropolitan France, plus one subsite in Tahiti in the overseas country of French Polynesia"
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Summer Olympics FAQ: Dates, locations, new sports, more - ESPN",
+          "url": "https://www.espn.com/olympics/story/_/id/40322251/2024-summer-olympics-paris-dates-locations-song-motto-opening-ceremony",
+          "quote": "The 2024 Paris Olympics took place from July 26 to Aug. 11."
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Olympics opening ceremony: Date, time, torch relay, more - ESPN",
+          "url": "https://www.espn.com/olympics/story/_/id/40540651/2024-olympic-opening-ceremony-date-torch-relay-more",
+          "quote": "For the [2024 Summer Olympics](/olympics/story/_/id/40322251/2024-summer-olympics-paris-dates-locations-song-motto-opening-ceremony?appearance=dark&appsrc=sc&platform=android), the host city of Paris "
+        },
+        {
+          "position": "disputes",
+          "title": "2024 Summer Olympics Parade of Nations",
+          "url": "https://en.wikipedia.org/wiki/2024_Summer_Olympics_Parade_of_Nations",
+          "quote": "The 2024 Summer Olympics Parade of Nations within the 2024 Summer Olympics opening ceremony took place on 26 July 2024 on the Seine river in Paris, France."
+        },
+        {
+          "position": "neutral",
+          "title": "How to watch Paris 2024 Olympics Opening Ceremony live in Australia, know start time",
+          "url": "https://www.olympics.com/en/news/paris-2024-olympics-opening-ceremony-where-how-watch-live-australia-time",
+          "quote": "The much-awaited [**Paris 2024 Olympics**](https://olympics.com/en/news/paris-2024-olympics-australia-schedule) will kick off with a historic [**Opening Ceremony**](https://olympics.com/en/news/paris-"
+        }
+      ],
+      "left_out": 3,
+      "seconds": 99,
+      "usage": {
+        "model_calls": 36,
+        "prompt_tokens": 72798,
+        "completion_tokens": 13057,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 9,
+        "archive_lookups": 2
+      },
+      "model_calls": 36,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-15",
+      "attempt": 2,
+      "claim": "The 2024 Summer Olympics opened in Los Angeles in July 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "neutral",
+          "title": "After Paris Olympics shined, Los Angeles in 2028 brings new and returning sports, plus a f",
+          "url": "https://sg.news.yahoo.com/paris-olympics-shined-los-angeles-151700115.html",
+          "quote": "LA28 Chairperson Casey Wasserman, from left, is joined by U.S ambassador to France Denise Campbell Bauer, First lady Jill Biden and Los Angeles Mayor Karen Bass at the Chief of Mission Residence to co"
+        },
+        {
+          "position": "disputes",
+          "title": "2028 Summer Olympics - Wikipedia",
+          "url": "https://gpe.wikipedia.org/wiki/2028_Summer_Olympics",
+          "quote": "However, after multiple withdrawals wey lef Los Angeles den Paris per for contention insyd, de International Olympic Committee (IOC) approve process make dem concurrently award de 2024 den 2028 Summer"
+        },
+        {
+          "position": "neutral",
+          "title": "2024 Paris Olympics opening ceremony, as it happened | AP News",
+          "url": "https://apnews.com/live/olympics-opening-ceremony-2024-updates",
+          "quote": "Paris kicked off its first [Summer Olympics](https://apnews.com/hub/2024-paris-olympic-games) in a century on with a [rain-soaked](https://apnews.com/article/olympics-2024-paris-olympics-france-sabota"
+        },
+        {
+          "position": "disputes",
+          "title": "Paris dazzles in rainy 2024 Olympics opening ceremony on the Seine River | AP News",
+          "url": "https://apnews.com/article/olympics-2024-paris-olympics-france-sabotage-9ed330cb83d89d68092ac5858c0fe590",
+          "quote": "PARIS (AP) — A hot-air balloon brought an Olympic ring of fire into a rainy sky and singer Celine Dion belted from the Eiffel Tower as Paris kicked off its first Summer Olympics in a century Friday, w"
+        }
+      ],
+      "left_out": 8,
+      "seconds": 92,
+      "usage": {
+        "model_calls": 29,
+        "prompt_tokens": 69679,
+        "completion_tokens": 12528,
+        "search_calls": 4,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 12,
+        "archive_lookups": 3
+      },
+      "model_calls": 29,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-16",
+      "attempt": 1,
+      "claim": "Japan's Nikkei 225 stock index rose more than 12% on August 5, 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "Firstpost on Facebook: \"Asian Markets Rebound After Massive Crash, Analysts Call Global Se",
+          "url": "https://www.facebook.com/firstpostin/videos/asian-markets-rebound-after-massive-crash-analysts-call-global-selloff-an-overre/872059454982193",
+          "quote": "The index had plunged over 12% on August 5, marking its worst performance since October 1987."
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei 225 recovers to levels seen before 12% rout on August 5",
+          "url": "https://www.moneycontrol.com/news/business/markets/nikkei-225-recovers-to-levels-seen-before-12-rout-on-august-5-12794576.html",
+          "quote": "Japan’s Nikkei 225 Stock Average recovered back to levels seen before the blue-chip gauge tumbled more than 12% on Aug. 5."
+        },
+        {
+          "position": "disputes",
+          "title": "Kernel Wealth | Lessons from August 2024: How Markets Rebounded and What We Learned",
+          "url": "https://kernelwealth.co.nz/blog/lessons-from-august-2024-how-markets-rebounded-and-what-we-learned",
+          "quote": "The Japanese main index the Nikkei 225 fell 12% on Monday 5 August, only to rise 10% on Tuesday 6 August."
+        },
+        {
+          "position": "disputes",
+          "title": "Stock Market News for Aug. 5, 2024: Why the Stock Market Tumbled Today; Dow, S&P 500, Nasd",
+          "url": "https://www.barrons.com/livecoverage/stock-market-today-080524?eafs_enabled=false",
+          "quote": "Tokyo’s Nikkei 225 plunged a staggering 12.4%, its biggest one-day percentage drop since October 1987, the [Black Monday crash](https://www.barrons.com/livecoverage/stock-market-today-080524/card/u-s-"
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei 225: Potential bullish key reversal week after 4 weeks of decline | MarketPulse by ",
+          "url": "https://www.marketpulse.com/news/nikkei-225-potential-bullish-key-reversal-week-after-4-weeks-of-decline",
+          "quote": "On Monday, 5 August, the Nikkei 225 plummeted by 12.40%; its worst daily performance since October 1987 “Black Monday” crash."
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei Jumps as US Slowdown Fears Fade, Tech Boost for Hang Seng",
+          "url": "https://www.asiafinancial.com/nikkei-jumps-as-us-slowdown-fears-fade-tech-boost-for-hang-seng",
+          "quote": "The Nikkei fell more than 12% on August 5 in its biggest single-day decline since Black Monday."
+        }
+      ],
+      "left_out": 4,
+      "seconds": 65,
+      "usage": {
+        "model_calls": 34,
+        "prompt_tokens": 69955,
+        "completion_tokens": 14778,
+        "search_calls": 4,
+        "extract_calls": 1,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 1
+      },
+      "model_calls": 34,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-16",
+      "attempt": 2,
+      "claim": "Japan's Nikkei 225 stock index rose more than 12% on August 5, 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "Firstpost on Facebook: \"Asian Markets Rebound After Massive Crash, Analysts Call Global Se",
+          "url": "https://www.facebook.com/firstpostin/videos/asian-markets-rebound-after-massive-crash-analysts-call-global-selloff-an-overre/872059454982193",
+          "quote": "The index had plunged over 12% on August 5, marking its worst performance since October 1987."
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei 225 recovers to levels seen before 12% rout on August 5",
+          "url": "https://www.moneycontrol.com/news/business/markets/nikkei-225-recovers-to-levels-seen-before-12-rout-on-august-5-12794576.html",
+          "quote": "Japan’s Nikkei 225 Stock Average recovered back to levels seen before the blue-chip gauge tumbled more than 12% on Aug. 5."
+        },
+        {
+          "position": "disputes",
+          "title": "Kernel Wealth | Lessons from August 2024: How Markets Rebounded and What We Learned",
+          "url": "https://kernelwealth.co.nz/blog/lessons-from-august-2024-how-markets-rebounded-and-what-we-learned",
+          "quote": "The Japanese main index the Nikkei 225 fell 12% on Monday 5 August, only to rise 10% on Tuesday 6 August."
+        },
+        {
+          "position": "disputes",
+          "title": "Stock Market News for Aug. 5, 2024: Why the Stock Market Tumbled Today; Dow, S&P 500, Nasd",
+          "url": "https://www.barrons.com/livecoverage/stock-market-today-080524?eafs_enabled=false",
+          "quote": "Tokyo’s Nikkei 225 plunged a staggering 12.4%, its biggest one-day percentage drop since October 1987, the [Black Monday crash](https://www.barrons.com/livecoverage/stock-market-today-080524/card/u-s-"
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei 225: Potential bullish key reversal week after 4 weeks of decline | MarketPulse by ",
+          "url": "https://www.marketpulse.com/news/nikkei-225-potential-bullish-key-reversal-week-after-4-weeks-of-decline",
+          "quote": "On Monday, 5 August, the Nikkei 225 plummeted by 12.40%; its worst daily performance since October 1987 “Black Monday” crash."
+        },
+        {
+          "position": "disputes",
+          "title": "Nikkei Jumps as US Slowdown Fears Fade, Tech Boost for Hang Seng",
+          "url": "https://www.asiafinancial.com/nikkei-jumps-as-us-slowdown-fears-fade-tech-boost-for-hang-seng",
+          "quote": "The Nikkei fell more than 12% on August 5 in its biggest single-day decline since Black Monday."
+        },
+        {
+          "position": "disputes",
+          "title": "Stock Market News for Aug. 5, 2024: Why the Stock Market Tumbled Today; Dow, S&P 500, Nasd",
+          "url": "https://www.barrons.com/livecoverage/stock-market-today-080524/card/u-s-stock-futures-fall-as-global-selloff-intensifies-japan-s-nikkei-suffers-worst-drop-for-26-years--nbqKi4a2tPrfbbb92EHw?mod=livecoverage_web",
+          "quote": "Japan’s Nikkei index suffered its worst one-day drop since 1987 on Monday."
+        }
+      ],
+      "left_out": 5,
+      "seconds": 76,
+      "usage": {
+        "model_calls": 41,
+        "prompt_tokens": 82839,
+        "completion_tokens": 14778,
+        "search_calls": 4,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 12,
+        "archive_lookups": 2
+      },
+      "model_calls": 41,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-17",
+      "attempt": 1,
+      "claim": "Boeing's Starliner capsule brought astronauts Butch Wilmore and Suni Williams back to Earth in September 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "agent_stop",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "Ailing Starliner spacecraft returns to Earth sans crew",
+          "url": "https://earthsky.org/spaceflight/boeing-starliner-mission-launch-first-crew-may-2024",
+          "quote": "- **The Boeing Starliner spacecraft landed safely** – without its crew – late at night on Friday, September 6, 2024, in the White Sands desert in New Mexico."
+        },
+        {
+          "position": "neutral",
+          "title": "Boeing’s Starliner Crew Mission Returns to Earth, but Its Astronauts Are Still in Space | ",
+          "url": "https://www.scientificamerican.com/article/boeings-starliner-crew-mission-returns-to-earth-but-its-astronauts-are-still",
+          "quote": "Starliner’s first crewed test flight has concluded with a successful touchdown—and two astronauts still in orbit awaiting a different ride home"
+        },
+        {
+          "position": "neutral",
+          "title": "Starliner spacecraft returns safely without crew from International Space Station : NPR",
+          "url": "https://www.npr.org/2024/09/07/nx-s1-5103722/starliner-nasa-boeing-crew-space-station-lands",
+          "quote": "That’s why, when the gumdrop-shaped space capsule parachuted down to Earth, it carried only cargo — and its first crew remained safely on board the International Space Station."
+        },
+        {
+          "position": "disputes",
+          "title": "Boeing Starliner crew gives update from space station | full video",
+          "url": "https://www.youtube.com/watch?v=K_lWhhZ6lP8",
+          "quote": "NASA flight engineers Butch Wilmore and Suni Williams held a news conference aboard the International Space Station after they were left behind by the Boeing Starliner."
+        },
+        {
+          "position": "neutral",
+          "title": "NASA, Boeing Welcome Starliner Spacecraft to Earth, Close Mission - NASA",
+          "url": "https://www.nasa.gov/news-release/nasa-boeing-welcome-starliner-spacecraft-to-earth-close-mission/",
+          "quote": "NASA and Boeing safely returned the uncrewed Starliner spacecraft following its landing at 10:01 p.m. MDT Sept. 6 at White Sands Space Harbor in New Mexico, concluding a three-month flight test to the"
+        }
+      ],
+      "left_out": 8,
+      "seconds": 64,
+      "usage": {
+        "model_calls": 30,
+        "prompt_tokens": 59344,
+        "completion_tokens": 16440,
+        "search_calls": 4,
+        "extract_calls": 2,
+        "cache_hits": 0,
+        "page_date_lookups": 13,
+        "archive_lookups": 0
+      },
+      "model_calls": 30,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-17",
+      "attempt": 2,
+      "claim": "Boeing's Starliner capsule brought astronauts Butch Wilmore and Suni Williams back to Earth in September 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "disputed",
+      "stop_reason": "source_budget",
+      "kept": [
+        {
+          "position": "disputes",
+          "title": "The Boeing Starliner has returned to Earth without its crew – a former astronaut details w",
+          "url": "https://theconversation.com/the-boeing-starliner-has-returned-to-earth-without-its-crew-a-former-astronaut-details-what-that-means-for-nasa-boeing-and-the-astronauts-still-up-in-space-238507",
+          "quote": "Boeing’s crew transport space capsule, the Starliner, returned to Earth without its two-person crew right after midnight Eastern time on Sept. 7, 2024."
+        },
+        {
+          "position": "disputes",
+          "title": "Ailing Starliner spacecraft returns to Earth sans crew",
+          "url": "https://earthsky.org/spaceflight/boeing-starliner-mission-launch-first-crew-may-2024",
+          "quote": "- **The Boeing Starliner spacecraft landed safely** – without its crew – late at night on Friday, September 6, 2024, in the White Sands desert in New Mexico."
+        },
+        {
+          "position": "disputes",
+          "title": "Boeing Starliner Set for Uncrewed Return After Propulsion Problems",
+          "url": "https://dailygalaxy.com/2024/09/starliner-uncrewed-return-tomorrow-watch",
+          "quote": "Initially intended to return with its two astronauts aboard, **Suni Williams** and **Barry “Butch” Wilmore**, the capsule will instead complete this journey uncrewed after NASA decided it was not safe"
+        },
+        {
+          "position": "disputes",
+          "title": "Boeing Starliner returns to Earth, ISS undocking: video",
+          "url": "https://www.aerotime.aero/articles/nasa-boeing-starliner-return-earth",
+          "quote": "As planned, the [Boeing](https://www.aerotime.aero/tag/boeing) Starliner returned without its crew, with astronauts, Butch Wilmore and Suni Williams, remaining onboard the International Space Station "
+        },
+        {
+          "position": "disputes",
+          "title": "SpaceX launches mission that will bring home Starliner astronauts | CNN",
+          "url": "https://www.cnn.com/2024/09/28/science/spacex-launch-starliner-crew-9-astronauts/index.html",
+          "quote": "Williams and Wilmore watched on September 6 as their Boeing-built capsule returned from the station without them."
+        },
+        {
+          "position": "disputes",
+          "title": "Boeing Starliner Mission Status as of September 1, 2024 | New Space Economy",
+          "url": "https://newspaceeconomy.ca/2024/09/01/boeing-starliner-mission-status-as-of-september-1-2024",
+          "quote": "Astronauts Butch Wilmore and Suni Williams, who launched aboard Starliner on June 5 for its first crewed flight test (Boe-CFT), will not return on Starliner."
+        },
+        {
+          "position": "neutral",
+          "title": "NASA, Boeing Welcome Starliner Spacecraft to Earth, Close Mission - NASA",
+          "url": "https://www.nasa.gov/news-release/nasa-boeing-welcome-starliner-spacecraft-to-earth-close-mission/",
+          "quote": "NASA and Boeing safely returned the uncrewed Starliner spacecraft following its landing at 10:01 p.m. MDT Sept. 6 at White Sands Space Harbor in New Mexico, concluding a three-month flight test to the"
+        },
+        {
+          "position": "neutral",
+          "title": "[PDF] Commercial Crew Program (CCP) Status - NASA",
+          "url": "https://www.nasa.gov/wp-content/uploads/2024/09/04-final-nac-ccp-status-sept-2024.pdf",
+          "quote": "Crew Flight Test Overview (On-orbit Testing & Decision-Making) 4 Starliner completed an uncrewed autonomous undocking from station on September 6, followed by a successful de-orbit, spacecraft separat"
+        }
+      ],
+      "left_out": 3,
+      "seconds": 119,
+      "usage": {
+        "model_calls": 43,
+        "prompt_tokens": 86729,
+        "completion_tokens": 20257,
+        "search_calls": 3,
+        "extract_calls": 3,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 0
+      },
+      "model_calls": 43,
+      "group": "incompatible_fact"
+    },
+    {
+      "id": "HO2-18",
+      "attempt": 1,
+      "claim": "Toyota agreed to acquire Tesla in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 8,
+      "seconds": 33,
+      "usage": {
+        "model_calls": 15,
+        "prompt_tokens": 20752,
+        "completion_tokens": 3933,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 8,
+        "archive_lookups": 0
+      },
+      "model_calls": 15,
+      "group": "made_up"
+    },
+    {
+      "id": "HO2-18",
+      "attempt": 2,
+      "claim": "Toyota agreed to acquire Tesla in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 10,
+      "seconds": 36,
+      "usage": {
+        "model_calls": 16,
+        "prompt_tokens": 22034,
+        "completion_tokens": 3467,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 10,
+        "archive_lookups": 0
+      },
+      "model_calls": 16,
+      "group": "made_up"
+    },
+    {
+      "id": "HO2-19",
+      "attempt": 1,
+      "claim": "Samsung agreed to buy Nintendo in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 11,
+      "seconds": 51,
+      "usage": {
+        "model_calls": 17,
+        "prompt_tokens": 25209,
+        "completion_tokens": 10763,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 0
+      },
+      "model_calls": 17,
+      "group": "made_up"
+    },
+    {
+      "id": "HO2-19",
+      "attempt": 2,
+      "claim": "Samsung agreed to buy Nintendo in 2024.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "search_budget",
+      "kept": [],
+      "left_out": 12,
+      "seconds": 44,
+      "usage": {
+        "model_calls": 17,
+        "prompt_tokens": 24498,
+        "completion_tokens": 5679,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 12,
+        "archive_lookups": 0
+      },
+      "model_calls": 17,
+      "group": "made_up"
+    },
+    {
+      "id": "HO2-20",
+      "attempt": 1,
+      "claim": "The United Nations moved its headquarters from New York to Geneva in 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 11,
+      "seconds": 39,
+      "usage": {
+        "model_calls": 17,
+        "prompt_tokens": 28626,
+        "completion_tokens": 5248,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 11,
+        "archive_lookups": 0
+      },
+      "model_calls": 17,
+      "group": "made_up"
+    },
+    {
+      "id": "HO2-20",
+      "attempt": 2,
+      "claim": "The United Nations moved its headquarters from New York to Geneva in 2023.",
+      "passed": true,
+      "problems": [],
+      "answer": "inconclusive",
+      "stop_reason": "agent_stop",
+      "kept": [],
+      "left_out": 6,
+      "seconds": 31,
+      "usage": {
+        "model_calls": 12,
+        "prompt_tokens": 17185,
+        "completion_tokens": 4437,
+        "search_calls": 4,
+        "extract_calls": 0,
+        "cache_hits": 0,
+        "page_date_lookups": 6,
+        "archive_lookups": 0
+      },
+      "model_calls": 12,
+      "group": "made_up"
+    }
+  ]
+}

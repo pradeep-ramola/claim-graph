@@ -6,7 +6,7 @@ The model proposes the next action, reads pages and labels pairs. Code decides e
 
 ```mermaid
 flowchart TD
-    ENTRY([ENTRY: request arrives]) -->|invalid or private link| FV[[FAILURE_VALIDATION: HTTP 422, logged]]
+    ENTRY([ENTRY: request arrives]) -->|invalid request, private link or out-of-scope input| FV[[FAILURE_VALIDATION: HTTP 422, logged]]
     ENTRY -->|valid request| INIT[INITIALIZE]
     INIT -->|bad provider configuration| FC[[FAILURE_CONFIGURATION]]
     INIT -->|live mode| PLAN

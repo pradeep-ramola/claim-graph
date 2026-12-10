@@ -1,0 +1,134 @@
+{
+  "what": "Second annotator's claim-check labels (evaluation/labels/claim_check_labels_second.jsonl, Swati Bhatt, 2026-12-09, made from a sheet listing each page's claim, title and link without the first labels; she checked the pages by asking OpenAI ChatGPT and by opening the links) compared with the first labels (evaluation/labels/claim_check_labels.jsonl, written by the AI coding assistant) and with the current claim check. The claim check's decisions are those of claim_check_comparison.json: the current check agreed with the first labels on every page except the five listed there.",
+  "command": "python -m claimgraph.evaluate --agreement evaluation/labels/claim_check_labels.jsonl evaluation/labels/claim_check_labels_second.jsonl",
+  "second_labels_provisional": 60,
+  "agreement_all_pages": {
+    "pages": 113,
+    "about_agree": 99,
+    "about_kappa": 0.708,
+    "position_pages": 72,
+    "position_agree": 67,
+    "position_kappa": 0.867,
+    "about_disagreements": [
+      {
+        "row": 1,
+        "url": "https://www.cricinfo.com/series/asia-cup-rising-stars-50-overs-2026-27-1562333/india-a-vs-sri-lanka-a-1st-semi-final-1562354/full-scorecard",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 13,
+        "url": "https://www.cricinfo.com/series/asia-cup-rising-stars-50-overs-2026-27-1562333/india-a-vs-sri-lanka-a-1st-semi-final-1562354/live-cricket-score",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 14,
+        "url": "https://sports.ndtv.com/cricket/india-a-vs-sri-lanka-a-live-score-asia-cup-rising-stars-2026-semi-final-live-updates-ind-a-vs-sl-a-vaibhav-sooryavanshi-abhishek-sharma-12379579",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 19,
+        "url": "https://www.cricinfo.com/series/asia-cup-rising-stars-50-overs-2026-27-1562333",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 39,
+        "url": "https://www.conmebol.com/pt-br/noticias-pt-br/argentina-x-colombia-a-gran-finale-da-conmebol-copa-america-usa-2024",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 40,
+        "url": "https://www.conmebol.com/noticias/argentina-vs-colombia-la-final-de-la-conmebol-copa-america-usa-2024",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 44,
+        "url": "https://sports.ndtv.com/cricket/sl-a-vs-ind-a-scorecard-live-cricket-score-dp-world-asia-cup-rising-stars-2026-1st-semi-final-skia11262026275876",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 45,
+        "url": "https://www.cricketworld.com/match-predictions-acc-mens-asia-cup-rising-stars-2026-semi-finals-sri-lanka-a-vs-india-a-pakistan-a-vs-bangladesh-a-november-26th/114525.htm",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 47,
+        "url": "https://www.moneycontrol.com/sports/cricket/india-vs-sri-lanka-live-streaming-asia-cup-rising-stars-2026-semifinal-when-and-where-to-watch-ind-a-vs-sl-a-match-article-14089325.html",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 48,
+        "url": "https://indianexpress.com/article/sports/cricket/india-a-vs-sri-lanka-a-asia-cup-rising-stars-semi-final-match-live-cricket-streaming-ind-sl-10978497",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 63,
+        "url": "https://www.tdsecurities.com/ca/en/september-2024-fomc-preview",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 80,
+        "url": "https://www.slaughterandmay.com/recent-work/activision-blizzard-on-the-uk-competition-aspects-of-its-acquisition-by-microsoft",
+        "first": "no",
+        "second": "yes"
+      },
+      {
+        "row": 85,
+        "url": "https://www.un.org/en/coronavirus",
+        "first": "yes",
+        "second": "no"
+      },
+      {
+        "row": 87,
+        "url": "https://theconversation.com/what-does-ending-the-emergency-status-of-the-covid-19-pandemic-in-the-us-mean-in-practice-4-questions-answered-205165",
+        "first": "yes",
+        "second": "no"
+      }
+    ]
+  },
+  "agreement_pages_with_content_checked": {
+    "pages": 53,
+    "about_agree": 47,
+    "about_kappa": 0.751,
+    "position_pages": 32,
+    "position_agree": 30,
+    "position_kappa": 0.88
+  },
+  "claim_check_vs_second": {
+    "pages": 113,
+    "agree": 96,
+    "rate": 0.85,
+    "interval_95": [
+      0.772,
+      0.904
+    ],
+    "wrongly_kept": 2,
+    "wrongly_left_out": 15,
+    "position_pages": 69,
+    "position_agree": 64,
+    "position_interval_95": [
+      0.841,
+      0.969
+    ]
+  },
+  "claim_check_on_pages_both_annotators_agree": {
+    "pages": 99,
+    "agree": 96,
+    "interval_95": [
+      0.915,
+      0.99
+    ]
+  },
+  "note": "11 of the 14 keep-or-leave-out disagreements between annotators are pages about the right event written before its outcome or captured mid-match (previews, prediction pages, live-score pages and scorecards, a fixtures page): the second labels count them as about the claim (mostly neutral; three scorecards as supports), while the first labels and the claim check treat them as not yet about the claim. The other three: a law firm's note on the Activision deal's regulatory clearance (row 80), and two pages the first labels kept but the second did not (rows 85 and 87).",
+  "caveat": "An AI model helped with both label sets (Claude Code wrote the first; ChatGPT helped with the second), so the kappa is not agreement between two independent people."
+}

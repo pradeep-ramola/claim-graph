@@ -6,6 +6,8 @@ When the same claim appears across many outlets, article count alone does not es
 
 ## Core goals
 
+These are the goals as proposed. Only some of them were measured; see **What was evaluated** below.
+
 - Identify the earliest available dated source within the retrieved evidence.
 - Distinguish independent reporting from repeated or syndicated reporting.
 - Trace citation and source dependencies between articles.
@@ -13,41 +15,22 @@ When the same claim appears across many outlets, article count alone does not es
 - Represent source relationships through a claim-lineage graph.
 - Produce an evidence-backed report and explicitly preserve uncertainty.
 
-## Current implementation
+## What was evaluated
 
-| Capability | Status |
+The evaluation measured **the claim check** (is a page about the claim; does it report, dispute or only mention it), **the answer** a whole run gives on held-out claims, **the refusals** (private links, other model gateways, invented links and quotations, the deadline) and **the effect of planted instructions** on the claim check. **Source lineage was not evaluated**: there is no human-labelled set of source pairs, so the relationship labels, the earliest observed source and contradiction detection have no accuracy figure. Treat lineage labels as proposals with quoted evidence. The figures and their caveats are in [evaluation/results/README.md](evaluation/results/README.md) and Section 4 of the [final report](docs/report.md).
+
+## What is built
+
+| Area | Status |
 |---|---|
-| Buffalo BullsAI structured action planner | Implemented |
-| Bounded search, extraction, comparison, and stop loop | Implemented |
-| Tavily web search and URL extraction | Implemented |
-| Buffalo BullsAI structured source comparison | Implemented |
-| Buffalo-only classifier endpoint enforcement | Implemented |
-| URL normalization and source deduplication | Implemented |
-| Exact-quote evidence validation | Implemented |
-| Five relationship labels | Implemented |
-| SQLite report persistence and investigation trace | Implemented |
-| FastAPI and graph JSON endpoints | Implemented |
-| Human-labelled real-news evaluation | Tooling implemented (export, reviews, agreement, metrics); labels pending |
-| Configurable React lineage workbench | Implemented |
-| Deterministic connection signals (links, outlet credits, wire datelines, copied passages) | Implemented |
-| Unretrieved upstream nodes, evidence trails, and plain-language brief | Implemented |
-| Claim statements: the exact sentence in which each source states the claim | Implemented |
-| Figure differences between statements ("six months" vs "eight months") | Implemented |
-| Routed, labelled evidence map and side-by-side Claims view | Implemented |
-| Publication dates from page metadata, article URL, or labelled byline | Implemented |
-| Classifier and claim check cite numbered sentences, so evidence is always an exact quotation | Implemented |
-| Claim check as each source arrives; off-topic sources use no slots and no comparisons | Implemented |
-| Claimed period: results about an earlier occasion are left out, and searches start at that period | Implemented |
-| Left-out results listed with a reason (earlier occasion, another story, off topic, listing page) | Implemented |
-| Each source read as reporting, disputing or only mentioning the claim; the answer and brief use it | Implemented |
-| Corrections of the claim check in the UI, scored with `python -m claimgraph.evaluate --claim-checks` | Implemented |
-| Two or three phrasings in the first search round; repeated planner searches skipped | Implemented |
-| Pairs decided from text evidence without a model call (explicit attribution, long copied passages) | Implemented |
-| Provider cache and per-report usage (model calls, tokens, searches, cache hits) | Implemented |
-| Background jobs saved in SQLite, cancellation, and streamed progress | Implemented |
-| Claim preview, earlier-run comparison, link reviews, and report deletion | Implemented |
-| Dates, hedging and attribution read from each claim statement | Implemented |
-| Lint, type check, unit tests and a browser smoke test in CI | Implemented |
+| Bounded agent loop: BullsAI planner (search, extract, stop), budgets and the workflow graph owned by code | Done |
+| Claim check on every page: about the claim or not; reports, disputes or only mentions it; quoted sentence checked in code | Done; measured |
+| Refusals: private links, out-of-scope input (questions, requests to write or explain), other model gateways, unseen links, invented quotations, the provider deadline | Done; 22 must-refuse tests |
+| Relationship labels between reports, connection signals, evidence trails, claim statements and figure differences | Done; lineage accuracy not measured |
+| React workbench: claim preview, streamed and stoppable runs, evidence map, corrections and reviews | Done |
+| Storage: SQLite reports, jobs that survive a restart, provider cache | Done |
+| Evaluation: test suite, two held-out sets, live checks with intervals, version comparison, injection check, two annotators with Cohen's kappa | Done |
+| Docker, CI (Ruff, ESLint, pytest, browser smoke test) | Done |
 
 ## Agent workflow
 
@@ -154,6 +137,15 @@ Try it without provider keys: in the UI choose **Run the sample story**, or post
 
 `unclear` is an intentional result, not an error. Different publishers and similar wording are not sufficient evidence of independence.
 
+## Prerequisites
+
+- **Docker** with Docker Compose v2 (Docker Desktop on Windows or macOS) for the one-command start.
+- **A BullsAI API key** and the UB campus network or the UB VPN. Every model call goes through the Buffalo BullsAI gateway (`https://gateway.bullsai.buffalo.edu/v1`); the model is **`openai/gpt-oss-20b`** at temperature 0.
+- **A Tavily API key** with credits, for web search and page extraction.
+- Without Docker: Python 3.11 or newer and Node.js 20 or newer.
+
+`.env.example` lists the settings: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `TAVILY_API_KEY` and optional ClaimGraph settings. `.env` is never committed and never copied into an image.
+
 ## Run locally
 
 ### With Docker (one command)
@@ -168,12 +160,20 @@ Open http://127.0.0.1:5173 for the web interface and http://127.0.0.1:8000/docs 
 
 ### Without Docker
 
-Python 3.11 or newer is required.
+Python 3.11 or newer is required. Commands are given for Windows PowerShell and for bash (macOS, Linux, Git Bash).
 
 ```powershell
+# PowerShell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -e '.[dev]'
 .\.venv\Scripts\python -m uvicorn claimgraph.api:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+# bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/python -m uvicorn claimgraph.api:app --host 127.0.0.1 --port 8000
 ```
 
 Open the interactive API at http://127.0.0.1:8000/docs. The API does not reload on its own: restart it after
@@ -188,7 +188,8 @@ backend and are never exposed to the browser.
 
 The UI is a separate React/Vite application in `frontend/`. Keep the API running in one terminal, then start the frontend in a second terminal:
 
-```powershell
+```bash
+# the same in PowerShell and bash
 cd frontend
 npm install
 npm run dev
@@ -210,6 +211,7 @@ VITE_CLAIMGRAPH_TOKEN=
 Offline mode uses supplied article text, requires no provider credentials, and conservatively recognizes explicit URL attribution.
 
 ```powershell
+# PowerShell
 $payload = Get-Content examples/offline.json -Raw
 $report = Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
   -Method Post -ContentType application/json -Body $payload
@@ -217,13 +219,27 @@ $report | ConvertTo-Json -Depth 20
 Invoke-RestMethod "http://127.0.0.1:8000/v1/investigations/$($report.id)/graph"
 ```
 
+```bash
+# bash (uses jq to read the JSON)
+id=$(curl -s -X POST http://127.0.0.1:8000/v1/investigations \
+  -H 'Content-Type: application/json' --data @examples/offline.json | tee report.json | jq -r .id)
+curl -s "http://127.0.0.1:8000/v1/investigations/$id/graph" | jq .
+```
+
 ### Live configuration
 
 Create the ignored local configuration file and add the keys issued to your team:
 
 ```powershell
+# PowerShell
 Copy-Item .env.example .env
 code .env
+```
+
+```bash
+# bash
+cp .env.example .env
+${EDITOR:-nano} .env
 ```
 
 The configuration must use the Buffalo BullsAI gateway; public OpenAI endpoints
@@ -253,6 +269,13 @@ $payload = @{
 
 Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
   -Method Post -ContentType application/json -Body $payload
+```
+
+```bash
+# bash
+curl -s -X POST http://127.0.0.1:8000/v1/investigations -H 'Content-Type: application/json' \
+  -d '{"claim": "Your specific news claim here", "mode": "live", "max_sources": 4, "max_searches": 2,
+       "max_extractions": 2, "max_steps": 6, "max_seconds": 90}'
 ```
 
 Optional request fields include `context`, `approximate_date` (`YYYY-MM-DD`), and `seed_urls`. The planner can send seed URLs and links discovered in retrieved sources to Tavily Extract. It cannot invent extraction targets, and ClaimGraph never fetches article content itself.
@@ -290,99 +313,108 @@ Set `CLAIMGRAPH_TOKEN` before exposing the service beyond localhost and send `Au
 ## Test and evaluate
 
 ```powershell
+# PowerShell
 .\.venv\Scripts\python -m ruff check .
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m claimgraph.evaluate
-cd frontend
-npm run lint
-npm run build
+cd frontend; npm run lint; npm run build
 ```
 
-The browser smoke test runs the real UI against a real API with the sample story. It needs Playwright's
-Chromium (`pip install -e '.[e2e]'`, then `python -m playwright install chromium`):
+```bash
+# bash
+.venv/bin/python -m ruff check .
+.venv/bin/python -m pytest -q
+.venv/bin/python -m claimgraph.evaluate
+(cd frontend && npm run lint && npm run build)
+```
+
+The suite has 177 tests, plus a browser smoke test that runs the real UI against a real API with the sample
+story. The smoke test needs Playwright's Chromium (`pip install -e '.[e2e]'`, then `python -m playwright install chromium`):
 
 ```powershell
+# PowerShell
 $env:CLAIMGRAPH_E2E = "1"; .\.venv\Scripts\python -m pytest -q tests/e2e
 ```
 
-The checked-in evaluation data is synthetic and validates the harness, not real-world accuracy. The proposal's
-performance targets require a held-out, human-reviewed news dataset; the tooling for it is in place:
-
-```powershell
-python -m claimgraph.labels export --out evaluation/labels/to_label.jsonl   # judgements for two annotators
-python -m claimgraph.labels reviews --out evaluation/labels/reviews.jsonl  # in-app reviews as labels
-python -m claimgraph.evaluate --labels evaluation/labels/to_label.jsonl     # agreement and accuracy
-python -m claimgraph.evaluate --runs                                       # time, cost and resolution of saved runs
-python -m claimgraph.evaluate --claim-checks                               # claim check vs people's corrections
-python -m claimgraph.evaluate --live-check                                 # fixed live claims and what they must give
-python -m claimgraph.evaluate --snapshot before.json                       # then --check-snapshot before.json
-python -m claimgraph.migrate                                               # store re-analysed saved reports
+```bash
+# bash
+CLAIMGRAPH_E2E=1 .venv/bin/python -m pytest -q tests/e2e
 ```
 
-See [docs/evaluation.md](docs/evaluation.md) for the labelling protocol.
+The evaluation commands below are the same in both shells (use the virtual environment's Python). The live
+ones make paid Tavily and BullsAI calls; prefix them with `CLAIMGRAPH_CACHE=0` (bash) or set
+`$env:CLAIMGRAPH_CACHE = "0"` (PowerShell) so repeated runs are not answered from the cache.
 
-## Five-minute checkpoint demo
+```bash
+python -m claimgraph.evaluate --live-check                                  # development checks N-01 to H-03
+python -m claimgraph.evaluate --live-check evaluation/heldout_checks.json   # held-out claims HO-01 to HO-10
+python -m claimgraph.evaluate --live-check evaluation/heldout2_checks.json  # held-out claims HO2-01 to HO2-20
+python -m claimgraph.evaluate --live-check --only N-08,H-03 --repeat 5      # chosen checks, each five times
+python -m claimgraph.evaluate --claim-checks --live --compare                # claim check, saved runs vs current code
+python -m claimgraph.evaluate --injection-check                             # planted instructions in labelled pages
+python -m claimgraph.evaluate --runs                                        # time, cost and resolution of saved runs
+python -m claimgraph.labels export --out evaluation/labels/to_label.jsonl    # judgements for two annotators
+python -m claimgraph.evaluate --labels evaluation/labels/to_label.jsonl      # agreement (Cohen's kappa) and accuracy
+python -m claimgraph.evaluate --snapshot before.json                        # then --check-snapshot before.json
+python -m claimgraph.migrate                                                # store re-analysed saved reports
+```
 
-Before the check-off, keep the API and UI running in two VS Code terminals. The
-checked-in input below is the team's reproducible live example. Run it in a third
-terminal from the repository root:
+The synthetic pairs (`python -m claimgraph.evaluate` with no options) are a smoke test of the harness, not an
+accuracy figure. See [docs/evaluation.md](docs/evaluation.md) for the labelling protocol and
+[evaluation/results/README.md](evaluation/results/README.md) for every measured result.
+
+## Demo
+
+The final demo (December 2, 2026) is in [docs/demo/](docs/demo/): the slides
+(`ClaimGraph_final_demo_v2.pptx`, and `demo_slides.pdf`), the presenter script and the course compliance
+matrix. To show a live run's trace from a terminal with the API running:
 
 ```powershell
+# PowerShell
 $payload = Get-Content examples/checkpoint-live.json -Raw
 $report = Invoke-RestMethod http://127.0.0.1:8000/v1/investigations `
   -Method Post -ContentType application/json -Body $payload
-$report.summary
 $report.trace | Format-Table sequence, action, state, next_state
-```
-
-The trace explicitly shows planner, Tavily search/extract, source inspection,
-comparison, evidence validation, recovery, and stop events that actually occur.
-Open the same saved report in the UI to show the run log and lineage graph.
-
-Show the workflow graph and test count with:
-
-```powershell
 Invoke-RestMethod http://127.0.0.1:8000/v1/workflow | ConvertTo-Json -Depth 5
-.\.venv\Scripts\python -m pytest -q
 ```
 
-If `CLAIMGRAPH_TOKEN` is configured, add
-`-Headers @{Authorization="Bearer $env:CLAIMGRAPH_TOKEN"}` to the investigation
-request. Never display `.env` or provider keys during the demo.
+```bash
+# bash
+curl -s -X POST http://127.0.0.1:8000/v1/investigations -H 'Content-Type: application/json' \
+  --data @examples/checkpoint-live.json | jq -r '.trace[] | [.sequence, .action, .state, .next_state] | @tsv'
+curl -s http://127.0.0.1:8000/v1/workflow | jq .
+```
 
-### Checkpoint evidence map
+If `CLAIMGRAPH_TOKEN` is configured, add `-Headers @{Authorization="Bearer $env:CLAIMGRAPH_TOKEN"}`
+(PowerShell) or `-H "Authorization: Bearer $CLAIMGRAPH_TOKEN"` (bash) to the investigation request.
+Never display `.env` or provider keys during a demo.
 
-| Check | What to show |
-|---|---|
-| Live end-to-end run | `examples/checkpoint-live.json`, the saved report summary, and its Trace tab |
-| Two or more called and tested tools | `plan_action`, `search`, `extract`, and `compare` events in the trace; provider/planner/engine tests in `tests/test_claimgraph.py` |
-| Workflow graph in code | `claimgraph/workflow.py` or `GET /v1/workflow` |
-| At least 10 tests | `python -m pytest -q` (currently 83 passing tests, plus a browser smoke test) |
-| Setup from repository | The PowerShell commands in **Run locally**, followed by `/health` |
-| Clean repository | `.env`, virtual environments, caches, SQLite files, `node_modules`, and build output are covered by `.gitignore`; no notebook is required |
+## Limitations
 
-## Current limitations and roadmap
-
-- Jobs run in a small in-process pool and are saved to SQLite; a server restart marks unfinished jobs as interrupted rather than resuming them.
+- Jobs run in a small in-process pool and are saved to SQLite. After a restart, a job that changed in the last hour starts again from the beginning, once; older unfinished jobs are marked interrupted.
 - Publication dates, authors, source types, and named attribution may be missing from retrieved material. For undated pages the report shows the Internet Archive's first capture as context only: a capture shows that a page existed, not that it carried the claim then, so it never decides the earliest source.
 - Supplied and discovered links can be extracted through Tavily, but inaccessible and paywalled pages remain unavailable.
 - Earliest available means earliest dated source in the retrieval scope, not a guaranteed global origin.
 - Independent reporting is accepted only with explicit evidence of distinct primary sourcing.
-- Real-news accuracy, contradiction/update performance, latency, and provider cost still require formal, human-labelled evaluation; `python -m claimgraph.evaluate --runs` already reports time, cost and resolution for saved runs.
-
-The next milestone is the human-labelled real-news evaluation, using the labelling tools and in-app reviews.
+- Lineage accuracy (relationship labels, earliest source, contradictions between reports) is not measured: it needs a human-labelled set of source pairs, which does not exist.
+- The claim check agrees with 110 of 113 first labels, but those were written by the AI coding assistant that changed the code. Against a second annotator's labels (made with ChatGPT's help) it agrees with 96 of 113 (Cohen's kappa between the annotators 0.71), and 60 of the second labels were judged without reading the page. An AI model helped with both sets, so this is not agreement between two independent people. All 113 pages come from development claims, so page-level accuracy on unseen claims is not measured.
+- When a page contradicts a claim by stating an incompatible fact ("the ECB decided to lower rates") rather than denying it, the claim check can read it as a mention, so the answer is "inconclusive" instead of "disputed". It happened in 4 of 21 held-out runs of such claims; see the [final report](docs/report.md), Section 4.
+- A page dated inside the claimed period can describe the situation before the event ("Nvidia… second most valuable", early June 2024) and be read as disputing a true claim. This happened in 2 of 50 held-out runs of true claims.
+- A kept page can be read as supporting a false claim (a match win read as the title, a page about another year). The answer stays "disputed" because other pages dispute it, but it quotes the wrongly read page; this happened in 4 of 30 held-out runs of false claims.
+- No user study: whether ClaimGraph saves a fact-checker time is not measured.
 
 ## Documentation
 
+- [Final report](docs/report.md)
 - [Original Milestone 1 proposal](docs/proposal.md)
 - [Architecture and design decisions](docs/architecture.md)
 - [Requirements traceability](docs/requirements.md)
 - [Evaluation protocol](docs/evaluation.md)
 - [Local validation record](docs/validation.md)
 - [Final demo: presenter script](docs/demo/presenter_script.md) and [course compliance matrix](docs/demo/compliance_matrix.md)
-- [Test suite](evaluation/test_suite.json), [held-out claims](evaluation/heldout_checks.json) and [results](evaluation/results/README.md)
+- [Test suite](evaluation/test_suite.json), held-out claims ([first set](evaluation/heldout_checks.json), [second set](evaluation/heldout2_checks.json)) and [results](evaluation/results/README.md)
 
-The original proposal remains unchanged as the project baseline. This README tracks the evolving implementation.
+The original proposal remains unchanged as the project baseline; the report's Section 3 lists where the build departs from it.
 
 ## Team
 
@@ -410,4 +442,4 @@ ClaimGraph does not determine truth from article counts, treat repeated reportin
 
 ## Status
 
-🚧 **In development** — the agent backend, background jobs and the end-user workbench are operational; the human-labelled evaluation remains in progress.
+Final submission for CSE 410/510, December 2026. The agent, the workbench, the refusals and the evaluation harness are complete; the open gaps are the ones under **Limitations**.

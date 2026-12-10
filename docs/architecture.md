@@ -6,6 +6,22 @@ This document specifies the proposed architecture and its operating rules. Limit
 
 ## 1. Component list
 
+### System diagram
+
+Where each part runs. The browser talks only to the API; the agent loop is the only code that calls BullsAI and Tavily, through `claimgraph/providers.py`, which accepts no model host other than the BullsAI gateway. The same diagram, with the investigation loop, is in [`docs/diagrams/workflow.md`](diagrams/workflow.md).
+
+```mermaid
+flowchart LR
+    U[Browser: React workbench<br/>frontend/src/App.tsx] -->|POST /v1/investigations| API[FastAPI<br/>claimgraph/api.py]
+    API -->|schema and link checks<br/>models.py, guards.py| JOB[Background job<br/>storage.py jobs table]
+    JOB --> ENG[Agent loop<br/>engine.py investigate]
+    ENG -->|plan, claim check, pair labels| BULLS[BullsAI gateway<br/>openai/gpt-oss-20b]
+    ENG -->|search, extract| TAV[Tavily API]
+    ENG -->|answer, summary, map| SIG[signals.py, statements.py]
+    SIG --> DB[(SQLite reports<br/>data/claimgraph.sqlite3)]
+    API -->|progress stream, report| U
+```
+
 “Writes” identifies application-owned state changes; returned values appear in section 3. A read-only component writes “nothing.” Remote-provider retention is treated separately in section 5.
 
 | Name | What it does, in one sentence | What it reads | What it writes |
@@ -109,6 +125,45 @@ There is **no in-product human approval gate**: investigation results are adviso
 Counters increment before work, including failed work. Retry attempts remain inside the same logical operation and do not reset counters. Failed/duplicate candidates are consumed; processed pairs cannot restart. Each accepted batch is truncated to the remaining queue/total capacity; at most `20 × (1+5+10)=320` candidates enter processing across supplied input, searches, and extractions. A query refinement consumes both the refinement counter and a search operation. A stop action is accepted after at least two inspected sources when no useful accessible provenance lead remains, or whenever no safe continuation exists; otherwise it is premature. No later state replenishes a budget.
 
 The controller checks a monotonic deadline before every tool operation, retry, pair, and repair. Each network attempt is cancelled at `min(20 seconds, remaining T)`; any retry delay is ≤1 second and also within T. On expiry, pending work is cancelled and available evidence is finalized. Final report validation and storage each have a separate ≤2-second timeout; these cleanup stages are outside T. Human waiting is outside the investigation budget.
+
+### Workflow graph
+
+The investigation graph as defined in code (`WORKFLOW_GRAPH` in `claimgraph/workflow.py`, served at `GET /v1/workflow`). The model proposes at PLAN, INSPECT and COMPARE; every edge is decided by code. Out-of-scope input and private links leave through `FAILURE_VALIDATION` (HTTP 422, logged) before any provider call.
+
+```mermaid
+flowchart TD
+    ENTRY([ENTRY: request arrives]) -->|invalid request, private link or out-of-scope input| FV[[FAILURE_VALIDATION: HTTP 422, logged]]
+    ENTRY -->|valid request| INIT[INITIALIZE]
+    INIT -->|bad provider configuration| FC[[FAILURE_CONFIGURATION]]
+    INIT -->|live mode| PLAN
+    INIT -->|articles supplied| INSPECT
+    PLAN["PLAN<br/>model proposes search, extract or stop"] -->|search| SEARCH[SEARCH: Tavily search]
+    PLAN -->|extract an observed link| EXTRACT[EXTRACT: Tavily extract]
+    PLAN -->|invalid or unsafe action| RECOVER
+    PLAN -->|accepted stop| FINALIZE
+    SEARCH -->|pages| INSPECT
+    EXTRACT -->|pages| INSPECT
+    SEARCH -->|failure| RECOVER
+    EXTRACT -->|failure| RECOVER
+    INSPECT["INSPECT<br/>claim check: about the claim? reports, disputes or mentions?<br/>code drops listings, duplicates, other occasions"] -->|new source| COMPARE
+    INSPECT -->|duplicate or left out| BUDGET
+    COMPARE["COMPARE<br/>model labels a pair of sources"] -->|edge proposed| VALIDATE
+    COMPARE -->|text decides it| UPDATE
+    VALIDATE{"VALIDATE_EDGE<br/>quotes word for word in both pages?"} -->|yes| UPDATE
+    VALIDATE -->|no| REPAIR[REPAIR_EDGE: one retry]
+    REPAIR --> VALIDATE
+    REPAIR -->|still invalid| RECOVER
+    RECOVER -->|label stays unclear| UPDATE
+    RECOVER -->|continue| PLAN
+    UPDATE[UPDATE_GRAPH] --> BUDGET
+    BUDGET{"BUDGET_CHECK<br/>sources, searches, extractions, steps, seconds"} -->|budget left| PLAN
+    BUDGET -->|queued page| INSPECT
+    BUDGET -->|budget or evidence exhausted| FINALIZE
+    FINALIZE["FINALIZE<br/>answer, summary, evidence map"] -->|valid report| STORE
+    FINALIZE -->|invalid report| FR[[FAILURE_REPORT]]
+    STORE -->|saved| OK([SUCCESS_REPORT_SAVED])
+    STORE -->|database error| FS[[FAILURE_STORAGE]]
+```
 
 ### Investigation workflow
 

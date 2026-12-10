@@ -3,6 +3,7 @@ import re
 from datetime import date
 
 from .engine import claim_period, claim_terms, event_time_hint
+from .guards import claim_scope_problem
 from .models import InvestigationRequest
 from .statements import dates, figures
 
@@ -34,10 +35,9 @@ def preview(claim: str, context: str = "", approximate_date: date | None = None)
         found = claim_period(request)
         period = found.label if found else None
     found = [figure.text for figure in figures(claim)] + [found.text for found in dates(claim)]
-    warnings = []
-    if claim.endswith("?"):
-        warnings.append("This is a question. Rephrase it as a statement, for example “Outlet X reported that …”.")
-    if len(terms) < 3:
+    problem = claim_scope_problem(claim)
+    warnings = [f"ClaimGraph will refuse this: {problem}"] if problem else []
+    if not problem and len(terms) < 3:
         warnings.append("Very few specific words. Name who did what, and when.")
     if not event_date and not re.search(r"\b(19|20)\d{2}\b", f"{claim} {context}"):
         warnings.append("No date. Adding one narrows the search to the right coverage.")
